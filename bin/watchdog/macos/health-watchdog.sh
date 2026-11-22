@@ -19,6 +19,10 @@
 #   WATCHDOG_DISK_MIN_GB    alert below this many GB free on /   (default 20)
 #   WATCHDOG_COOLDOWN_SECS  minimum gap between alerts           (default 1800)
 #   WATCHDOG_LOG_MAX_BYTES  rotate health.log above this size    (default 5 MiB)
+#   WATCHDOG_FLEET_PATHS    path prefixes this fleet owns (colon-separated); alerts
+#                           show paths only for processes inside them (default:
+#                           unset = hide every non-system process; see
+#                           ../bin/lib-fleet-scope.sh)
 
 set -u
 
@@ -71,7 +75,12 @@ LAST="$(cat "$STAMP" 2>/dev/null || echo 0)"
 case "$LAST" in ''|*[!0-9]*) LAST=0 ;; esac
 [ $((NOW_EPOCH - LAST)) -lt "$COOLDOWN_SECS" ] && exit 0
 
-TOP_PROCS="$(ps -Ao rss=,comm= | sort -rn | head -5 | awk '{printf "  %.1f GB %s\n", $1/1048576, $2}')"
+# Name the top processes without revealing other projects on this machine
+# (lib-fleet-scope.sh: paths only for this fleet's own processes).
+. "$(cd "$(dirname "$0")" && pwd)/../bin/lib-fleet-scope.sh"
+TOP_PROCS="$(ps -Ao pid=,rss=,comm= | sort -k2 -rn | head -5 | while read -r pid rss comm; do
+    awk -v r="$rss" -v l="$(wd_proc_label "$pid" "$comm")" 'BEGIN { printf "  %.1f GB %s\n", r/1048576, l }'
+done)"
 
 DELIVERED="no inbox configured"
 if [ -n "$INBOX" ]; then

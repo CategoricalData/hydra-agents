@@ -22,6 +22,8 @@
 		<string>@STATE_DIR@</string>
 		<key>WATCHDOG_INBOX</key>
 		<string>@INBOX@</string>
+		<key>WATCHDOG_FLEET_PATHS</key>
+		<string>@FLEET_PATHS@</string>
 	</dict>
 	<key>RunAtLoad</key>
 	<true/>

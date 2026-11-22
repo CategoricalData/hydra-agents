@@ -257,12 +257,34 @@ Install (or change settings) from the checkout you want it to run from:
 
 ```bash
 WATCHDOG_INBOX=<staging worktree>/claude-hydra-messages/inbox \
+WATCHDOG_FLEET_PATHS=<project root> \
   bin/watchdog/macos/install.sh
 tail -3 ~/watchdog/logs/health.log
 ```
 
 The script is portable to the stock `/bin/bash` 3.2 and BSD userland. Every setting
 is an environment variable documented at the top of `health-watchdog.sh`.
+
+## Alerts name only the fleet's own processes
+
+A watchdog samples the whole machine, but it alerts one fleet. When the machine also
+hosts other projects, especially private ones, an alert must not reveal them, and a
+process list is where they show: a binary run from another project's checkout or
+scratchpad prints that project's path. So both collectors pass every process they
+name through `bin/lib-fleet-scope.sh`:
+
+| Process | Shown as |
+|---|---|
+| executable inside `WATCHDOG_FLEET_PATHS` | its full path |
+| system binary (`/usr`, `/opt`, `/Applications`, …) working inside the fleet | `java [this fleet]` |
+| other system binary | its bare name, e.g. `java` |
+| anything else | `(process outside this fleet)` |
+
+Set `WATCHDOG_FLEET_PATHS` to the project root (colon-separate several). Claude
+Code's per-project scratchpad and transcript directories, which spell a project path
+with `-` for `/`, count as inside it. Unset, it fails closed: no process is attributed
+to the fleet and every non-system process is hidden. The machine-wide numbers
+(memory pressure, load, free disk) carry no paths and are reported as before.
 
 ## Where Claude fits in
 

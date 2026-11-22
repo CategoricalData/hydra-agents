@@ -119,8 +119,13 @@ if [ -x "$ALERT" ]; then
   if [ "$swap_pct" -ge 90 ] || [ "$psi_mem" -ge 40 ]; then
     mem_avail=$(free -m | awk '/^Mem:/ {print $7}')
     pblocked=$(awk '/^procs_blocked/ {print $2}' /proc/stat)
-    top_rss=$(ps -eo pid,user,pcpu,rss,etime,comm --sort=-rss --no-headers 2>/dev/null | head -1 \
-                | awk '{printf "pid=%s user=%s cpu=%s%% rss=%dMB elapsed=%s comm=%s", $1,$2,$3,$4/1024,$5,$6}')
+    # Name the offender without revealing other projects (lib-fleet-scope.sh).
+    . "$_HM_DIR/lib-fleet-scope.sh"
+    top_rss=$(ps -eo pid,pcpu,rss,etime,comm --sort=-rss --no-headers 2>/dev/null | head -1 \
+                | while read -r pid pcpu rss etime comm; do
+                    printf 'pid=%s cpu=%s%% rss=%dMB elapsed=%s comm=%s' \
+                      "$pid" "$pcpu" "$((rss / 1024))" "$etime" "$(wd_proc_label "$pid" "$comm")"
+                  done)
     reason="swap${swap_pct}-psi${psi_mem}"
     summary="swap ${swap_pct}% used, mem-avail ${mem_avail}MB, procs_blocked ${pblocked}, PSI mem-stall(avg10) ${psi_mem}%"
     "$ALERT" "$reason" "$summary" "$top_rss" >/dev/null 2>&1 || true

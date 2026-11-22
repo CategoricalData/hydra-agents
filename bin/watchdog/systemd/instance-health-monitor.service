@@ -9,4 +9,7 @@ Group=@USER@
 Nice=10
 IOSchedulingClass=best-effort
 IOSchedulingPriority=7
+# Path prefixes this fleet owns (colon-separated). Alerts name a process by path only
+# inside them, so they never reveal other projects on the machine (lib-fleet-scope.sh).
+Environment=WATCHDOG_FLEET_PATHS=@FLEET_PATHS@
 ExecStart=@HOME@/watchdog/bin/health-monitor.sh
