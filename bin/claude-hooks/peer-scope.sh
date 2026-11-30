@@ -72,11 +72,15 @@ for peer in ${HA_STAGING_PEERS:-}; do
 done
 
 # A reply addressed to a local session's socket (the `from` attribute of an incoming message,
-# e.g. uds:/run/user/1000/cc-socks/<pid>.sock) is in scope when that pid's working directory is
-# inside one of this project's worktrees. The socket name carries the session's pid.
-if [[ "$to" =~ ^uds:/run/user/[0-9]+/cc-socks/([0-9]+)\.sock$ ]]; then
+# e.g. uds:/run/user/1000/cc-socks/<pid>.sock on Linux, uds:/tmp/cc-socks/<pid>.sock on macOS) is
+# in scope when that pid's working directory is inside one of this project's worktrees. The socket
+# name carries the session's pid. Linux has /proc; macOS has lsof instead.
+if [[ "$to" =~ ^uds:/.*/cc-socks/([0-9]+)\.sock$ ]]; then
     sock_pid="${BASH_REMATCH[1]}"
     sock_cwd="$(readlink "/proc/$sock_pid/cwd" 2>/dev/null || true)"
+    if [ -z "$sock_cwd" ] && command -v lsof >/dev/null 2>&1; then
+        sock_cwd="$(lsof -a -p "$sock_pid" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p' | head -1)"
+    fi
     if [ -n "$sock_cwd" ]; then
         while IFS= read -r wt; do
             [ -n "$wt" ] || continue

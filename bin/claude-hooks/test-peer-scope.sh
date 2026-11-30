@@ -47,6 +47,8 @@ expect "foreign name with a [ref] suffix"        ask   "$(run SendMessage "other
 expect "socket of a session in a worktree"       allow "$(run SendMessage "uds:/run/user/$(id -u)/cc-socks/$inpid.sock")"
 expect "socket of a process outside worktrees"   ask   "$(run SendMessage "uds:/run/user/$(id -u)/cc-socks/$outpid.sock")"
 expect "socket of a dead pid"                    ask   "$(run SendMessage "uds:/run/user/$(id -u)/cc-socks/999999999.sock")"
+expect "macOS socket of a session in a worktree" allow "$(run SendMessage "uds:/tmp/cc-socks/$inpid.sock")"
+expect "macOS socket of a process outside"       ask   "$(run SendMessage "uds:/tmp/cc-socks/$outpid.sock")"
 kill $inpid $outpid 2>/dev/null
 expect "listed staging peer"                    allow "$(run SendMessage proj-staging-otherhost)"
 expect "in-session subagent id"                 allow "$(run SendMessage a0123456789abcdef)"
