@@ -197,6 +197,11 @@ message; the doorbell only points at it.
   `bin/session-name <branch>` prints it. The spawn and recovery scripts give the tmux
   session and the agent session that name. A sender knows the recipient's branch, so it knows the
   name. Never enumerate sessions to find a peer (see [Project isolation](#project-isolation)).
+- **Replies: address the sender by its session name.** An incoming cross-session message
+  carries both `from` (a socket address such as `uds:/tmp/cc-socks/<pid>.sock`) and `from-name`
+  (the session name). Reply to the `from-name`. `peer-scope.sh` also allows a reply to the
+  socket address when that session runs inside one of the project's worktrees, but a name is
+  always in scope and survives the sender's restart; a socket address does not.
 - **The doorbell text:**
 
   ```
