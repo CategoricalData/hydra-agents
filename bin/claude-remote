@@ -130,6 +130,15 @@ claude-remote() {
   if [ -z "$bypass" ] && [ -f "$HOME/.hydra-sandbox" ]; then
     bypass="--dangerously-skip-permissions"
   fi
+  # Long-lived fleet credential: if the machine has a token minted with `claude setup-token`,
+  # launch with it, so sessions don't die together when the shared interactive login expires
+  # (two fleet-wide outages, 2026-11-02 and 2026-11-30). The file is per-machine, mode 600,
+  # and never checked in. Without it, Claude Code's normal login is used.
+  local token_file="${HYDRA_AGENTS_TOKEN_FILE:-$HOME/.config/hydra-agents/claude-oauth-token}"
+  if [ -z "${CLAUDE_CODE_OAUTH_TOKEN:-}" ] && [ -r "$token_file" ]; then
+    CLAUDE_CODE_OAUTH_TOKEN="$(tr -d '[:space:]' < "$token_file")"
+    export CLAUDE_CODE_OAUTH_TOKEN
+  fi
   echo -ne "\033]0;Claude: $label\007"
   # Opt out of Claude Code's low-memory background-shell reaper: it kills agents' queued build
   # waits (work that never started), and the build-lane wrapper already gates starts on memory
