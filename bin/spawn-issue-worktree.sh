@@ -152,8 +152,11 @@ trap cleanup_partial_spawn EXIT
 # only (unpopulatedSubmodules), so a `git submodule update` here cannot clone them.
 # extensions.worktreeConfig must be on before any --worktree write, or the write
 # lands in the SHARED config and opts every worktree out, the shared tree included.
+# With the extension on, a worktree of a bare repo reads core.bare=true from the
+# shared config unless its own config says false, and stops being a work tree.
 if [ -n "$HA_UNPOPULATED_SUBMODULES" ]; then
     git -C "$WT" config extensions.worktreeConfig true
+    git -C "$WT" config --worktree core.bare false
     for _sm in $HA_UNPOPULATED_SUBMODULES; do
         git -C "$WT" config --worktree "submodule.$_sm.update" none
     done
