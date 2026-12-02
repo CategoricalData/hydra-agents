@@ -161,6 +161,15 @@ ha_runner_prepare_worktree() {
     local wt="$1" branch="$2" f p rules mode
     f="$wt/.claude/settings.local.json"
 
+    # Without the project's config loaded (lib-config.sh), HA_AGENTS_DIR is empty and the hook
+    # path would become "/bin/claude-hooks/peer-scope.sh" (a hook that runs nothing), and the
+    # guard defaults would apply to a project that may not want them. Refuse instead.
+    if [ -z "${HA_AGENTS_DIR:-}" ]; then
+        echo "error: ha_runner_prepare_worktree: HA_AGENTS_DIR is unset;" >&2
+        echo "       load the project's config (bin/lib-config.sh) first." >&2
+        return 1
+    fi
+
     # Every worktree: scoped messaging, with the hook from this checkout (an
     # absolute path is fine in machine-local settings).
     _ha_scope_merge "$f" "\"$HA_AGENTS_DIR/bin/claude-hooks/peer-scope.sh\"" || return 1
