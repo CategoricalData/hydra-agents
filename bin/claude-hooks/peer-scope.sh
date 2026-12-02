@@ -101,6 +101,17 @@ names="$(git -C "$HA_PROJECT_ROOT" worktree list --porcelain 2>/dev/null | awk '
     /^branch refs\/heads\// { sub(/^branch refs\/heads\//, ""); print }' | sort -u)"
 
 if [ "${HA_OPAQUE_NAMES:-false}" != true ]; then
+    # A session named after one of this project's worktrees or branches WITHOUT the session
+    # prefix is still a fleet session (older spawn scripts and manual launches named sessions
+    # <branch>). Every agent must be able to message every other agent in its fleet without a
+    # prompt: a prompt blocks the sender, often for hours, on a dialog the human may not see.
+    # Standardized branches (staging, main) are excluded: their names must carry the machine.
+    while IFS= read -r n; do
+        [ -n "$n" ] || continue
+        if [ "$to" = "$n" ] && ! ha_is_standardized_branch "$n"; then
+            decide allow "$to is this project's session for $n (unprefixed name)."
+        fi
+    done <<<"$names"
     # Readable names: strip the prefix (and a standardized branch's machine suffix)
     # and look the rest up, without hashing anything.
     case "$to" in "$HA_SESSION_PREFIX"*) ;; *) names="" ;; esac
