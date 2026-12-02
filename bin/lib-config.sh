@@ -175,6 +175,12 @@ ha_load_config() {
     # space-separated string.
     HA_STAGING_PEERS="$(jq -r '.stagingPeers // empty | if type == "array" then join(" ") else . end' \
         "$HA_CONFIG_FILE" 2>/dev/null || true)"
+    # Submodules a new worktree must never populate: spawn sets
+    # submodule.<name>.update=none in the worktree's own config, for projects that
+    # populate such submodules in one shared tree only (Hydra: external/agents). A
+    # JSON array, or a space-separated string; default none.
+    HA_UNPOPULATED_SUBMODULES="$(jq -r '.unpopulatedSubmodules // empty | if type == "array" then join(" ") else . end' \
+        "$HA_CONFIG_FILE" 2>/dev/null || true)"
     # Scoped messaging (docs/cross-worktree-messages.md § Project isolation): every
     # worktree routes SendMessage and ListAgents through bin/claude-hooks/peer-scope.sh.
     # A send to one of this project's own sessions goes through without a prompt; any

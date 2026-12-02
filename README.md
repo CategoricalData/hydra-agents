@@ -120,6 +120,7 @@ Fields:
 | `runner` | The agent-runner adapter in `bin/runners/`. Default `claude-code`. |
 | `doorbells` | Doorbell backends, in order. Default: the runner's own, then `tmux`. |
 | `stagingPeers` | Exact session names of this project's staging on other machines. |
+| `unpopulatedSubmodules` | Submodules a spawned worktree must not populate (set to `update=none` in its worktree config). |
 | `listAgents` | The account-wide session listing: `"ask"` the human (default) or `"deny"`. |
 | `opaqueNames` | `true` names sessions `p-<hash>` instead of `<prefix><branch>`. Default `false`. |
 | `visibility` | `"public"` or `"private"`. Absent: asks `gh`, else private (fail closed). |
