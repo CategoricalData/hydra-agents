@@ -67,6 +67,12 @@ if [[ "$to" =~ ^a[0-9a-f]{16}$ ]]; then
     decide allow "$to is an in-session subagent."
 fi
 
+# A subagent (e.g. a fork) addresses its own session's main thread as "main". That never leaves the
+# session, so it needs no approval; asking blocks the parent session on a dialog the human may not see.
+if [ "$to" = "main" ]; then
+    decide allow "main is this session's own main thread."
+fi
+
 for peer in ${HA_STAGING_PEERS:-}; do
     [ "$to" = "$peer" ] && decide allow "$to is one of this project's staging peers."
 done

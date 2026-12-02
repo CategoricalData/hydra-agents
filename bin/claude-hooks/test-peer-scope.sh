@@ -52,6 +52,7 @@ expect "macOS socket of a process outside"       ask   "$(run SendMessage "uds:/
 kill $inpid $outpid 2>/dev/null
 expect "listed staging peer"                    allow "$(run SendMessage proj-staging-otherhost)"
 expect "in-session subagent id"                 allow "$(run SendMessage a0123456789abcdef)"
+expect "subagent to its own main thread"         allow "$(run SendMessage main)"
 expect "another project's session asks"         ask   "$(run SendMessage other-staging-"$host")"
 expect "same prefix, no such worktree asks"     ask   "$(run SendMessage proj-feature_999)"
 expect "unqualified staging asks"               ask   "$(run SendMessage proj-staging)"
