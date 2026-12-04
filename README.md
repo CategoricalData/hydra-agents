@@ -201,8 +201,11 @@ At the start of every session, before other work:
 2. **Identify the branch** (`git branch --show-current`) — it should match the
    worktree directory.
 3. **Tag replies with the branch identifier** so parallel sessions are
-   distinguishable: `feature_NNN_*`/`bug_NNN_*` → `[#NNN]`; otherwise the branch
-   name verbatim. Once per reply, as the first token.
+   distinguishable: `feature_NNN_*`/`bug_NNN_*` → `[#NNN]`; a standardized branch
+   (`standardizedBranches`, default `staging`) → the branch plus the machine name,
+   e.g. `[staging-<machine>]`, since every machine has one (the same rule that names
+   its session); otherwise the branch name verbatim. Once per reply, as the first token;
+   skip it on one-line status echoes ("done"), where it adds noise without identifying anything.
 4. **Load or create the branch plan** — a Markdown file at the worktree root named
    for the branch (`<branch>-plan.md`). It is your **cold-resume brief**: if the
    session died now, the next one must continue from the plan alone. Not checked in.
