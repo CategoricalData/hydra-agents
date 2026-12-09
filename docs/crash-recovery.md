@@ -87,8 +87,8 @@ more than the machine holds. Don't restore it whole, even staggered:
 ## Model assignments
 
 Each agent's model is recorded (or derivable) from its role, per
-[`agent-hierarchy.md`](agent-hierarchy.md): release agents and high-stakes
-issue agents run the most capable tier, staging (the coordinator) and heavy
+[`agent-hierarchy.md`](agent-hierarchy.md): staging (the coordinator) and
+high-stakes issue agents run the most capable tier, release agents and heavy
 design/"hard thinking" issues run a strong tier, ordinary bug/task workers run
 the plan-then-execute tier. A worktree's own plan doc often states its model on a
 `**Model:**` line; when it doesn't, fall back to the role default. Preserve each

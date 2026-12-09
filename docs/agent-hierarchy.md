@@ -357,9 +357,9 @@ strongest / balanced / plan-then-execute tiers.)
 
 | Agent role | Model tier | Why |
 |---|---|---|
-| **Release agent** (`release_NNN_*`, where a project uses release issues) | most capable available | Release-procedure work spanning a whole milestone. |
+| **Staging agent / coordinator** (per-machine promotion, top-level duties, coordination of every issue agent it spawns) | most capable available | Longest-horizon context; every issue agent inherits the consequences of its coordination quality; sustained cross-machine reasoning and merge judgment. |
 | **High-stakes issue agent** (large / long-running / architecturally consequential issue) | most capable | "High-stakes" is decided by the coordinator or the user. |
-| **Staging agent / coordinator** (per-machine promotion, top-level duties, coordination of every issue agent it spawns) | strong/balanced | Sustained cross-machine reasoning and merge judgment. |
+| **Release agent** (`release_NNN_*`, where a project uses release issues) | strong/balanced | Release-procedure work spanning a whole milestone. |
 | **Simple issue agent** (single well-scoped bug/task, implement-and-hand-off) | plan-then-execute tier | Bulk of wall time is mechanical build/regen/verify; a planning-capable model stays in the loop for planning/triage via mode-switching. |
 | **Agent needing sustained planning/analysis** beyond the simple profile | strong/balanced | At the discretion of the coordinator or the user. |
 

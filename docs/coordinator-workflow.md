@@ -47,8 +47,8 @@ sibling-collision / moving-`main` notes relevant to the current fleet.
 
 The **per-role model policy is authoritative in
 [`agent-hierarchy.md § Model selection`](agent-hierarchy.md#model-selection-by-agent-role)**
-— release agents and high-stakes issue agents run the most capable tier, the
-staging agent (the coordinator) a strong/balanced tier, simple issue agents the
+— the staging agent (the coordinator) and high-stakes issue agents run the most
+capable tier, release agents a strong/balanced tier, simple issue agents the
 plan-then-execute tier, and an agent whose own work proves harder than expected
 may be re-tiered. Consult that table when
 choosing; don't duplicate the policy here.
