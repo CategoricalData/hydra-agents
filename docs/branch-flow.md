@@ -40,8 +40,9 @@ example:
   When a ready feature branch arrives, the staging session runs the validation
   pipeline and any optional checks the user specifies. Only after those pass
   does the batch advance to main. Staging also owns a set of **top-level
-  non-issue duties** (orphan-issue triage, cross-machine coordination, fleet
-  reconciliation) — its second half, distinct from promotion; see
+  non-issue duties** (unhomed-issue triage, cross-machine coordination, fleet
+  reconciliation) and coordinates the issue agents it spawns — distinct from
+  promotion; see
   [Staging's non-issue duties](#stagings-non-issue-duties).
 - **main** is a local stable mirror. No active session. It receives only from
   staging. The user pulls into local main first (so feature branches can rebase
@@ -174,13 +175,13 @@ Each iteration:
 
 ### Proactive coordination — staging drives, it does not wait
 
-**The staging agent is the machine's most important coordinator.** Issue agents
-coordinate their own subtrees (a `release_*` agent manages its issue tree), but
-staging sits *above* all of them: it drives the entire promotion ladder to
-`origin/main`, adjudicates red-main, and owns every top-level, non-issue and
-cross-machine duty ([two homes for all work](agent-hierarchy.md#two-homes-for-all-work)).
-Every subtree's work — no matter which coordinator produced it — ultimately flows
-through staging to land. That makes staging the single hub the whole fleet depends
+**The staging agent is the machine's coordinator.** It coordinates every issue
+agent it spawns (issue agents never coordinate each other, even when their issues
+have sub-issues), drives the entire promotion ladder to `origin/main`,
+adjudicates red-main, and owns every top-level, non-issue and cross-machine duty
+([two homes for all work](agent-hierarchy.md#two-homes-for-all-work)). Every
+agent's work — including that of an agent some other session spawned —
+ultimately flows through staging to land. That makes staging the single hub the whole fleet depends
 on, and it has a sharp consequence: **when staging idles, nothing lands.** A stalled
 issue agent blocks one issue; a stalled staging agent blocks the machine.
 
@@ -196,11 +197,11 @@ tick (every ~20–30 min, even when quiet), sweep:
    *almost* ready — stale base needs a re-bump, or `WIP:` needs squashing —
    **ping its agent** to rebase/de-WIP and hand you the SHA. Do not wait for a
    handover message; go look. Keep a batch flowing at all times.
-2. **Poll the coordinators and any parentless worktrees.** Actively check on the
-   release coordinators, the feature coordinators, and any unmanaged worktree —
-   even if they have been silent. Ask a silent coordinator for its status
-   (coordinate *with* a release coordinator's tree; don't reach into its
-   children). Deliver stuck input (the tmux paste-quirk swallows trailing Enters),
+2. **Poll the issue agents and any unmanaged worktrees.** Actively check on every
+   agent you coordinate, any agent another session spawned, and any unmanaged
+   worktree — even if they have been silent. Ask a silent agent for its status
+   (an agent another session coordinates: ask that coordinator, don't redirect
+   the agent behind its back). Deliver stuck input (the tmux paste-quirk swallows trailing Enters),
    answer anyone blocked on a staging decision, and nudge the stalled.
 3. **Surface blockers to the user, promptly.** When a sweep turns up something
    that only the user can unblock — a user-gated GitHub write an agent is waiting
@@ -368,21 +369,22 @@ Staging also owns the **top-level, non-issue work** that isn't associated with
 any particular GitHub issue — the second of the [two homes for all
 work](agent-hierarchy.md#two-homes-for-all-work). Keeping this here (rather than
 letting it default to whoever happens to run staging) is what separates staging's
-promotion role from issue-coordination: issue-work goes to the issue-tree agent
-hierarchy; top-level non-issue work stays with staging.
+own duties from issue work: issue work goes to issue agents, which staging
+coordinates; top-level non-issue work staging does itself.
 
 There is **one staging agent per machine**, and all of them push to the same
 `origin/main`, so several of these duties are inherently cross-machine.
 
-1. **Orphan-issue scan.** Periodically list non-`release_*` issues that have no
-   parent and prompt the user to assign one. Every non-release issue should have
-   a parent; humans occasionally file one without, and this is the backstop that
-   catches them (and any that an agent filed without the mandatory parent). This is
-   draft-and-show — **never re-parent an issue without explicit user approval.**
-   Run [`bin/scan-orphan-issues.sh`](../bin/scan-orphan-issues.sh) — it lists
-   every open issue with no parent, excluding the `release_*` roots (read-only;
-   it never files or re-parents). Surface its output to the user for parent
-   assignment.
+1. **Unhomed-issue scan.** Periodically list non-`release_*` issues that have
+   neither a milestone nor a parent and prompt the user to assign a milestone (or
+   a parent). Every issue should get a milestone for its target release when
+   filed; humans occasionally file one without, and this is the backstop that
+   catches them (and any that an agent filed without one). This is
+   draft-and-show — **never set a milestone or parent without explicit user
+   approval.** Run [`bin/scan-orphan-issues.sh`](../bin/scan-orphan-issues.sh) —
+   it lists every open issue with no milestone and no parent, excluding the
+   `release_*` roots (read-only; it never files, assigns, or re-parents).
+   Surface its output to the user for a milestone (or parent) assignment.
 2. **Cross-machine merge-queue coordination.** Before dispatching a red-CI fix or
    pushing a batch, check whether another machine's staging already has it in
    flight, and announce your own. See
@@ -393,7 +395,7 @@ There is **one staging agent per machine**, and all of them push to the same
    worktrees and left-behind (merged-but-not-finalized) agents. A single staging
    agent sees only its own machine's worktrees, so reconciliation is
    cross-machine: each staging agent reports its fleet's disposition and a
-   designated one (or the release coordinator) collates. **Never finalize another
+   designated one collates. **Never finalize another
    machine's agent** — a worktree showing "merged + 0 commits ahead" can be an
    active agent with uncommitted WIP that only the owning machine can see.
 4. **Standing messaging authority.** A staging agent may **send messages freely**

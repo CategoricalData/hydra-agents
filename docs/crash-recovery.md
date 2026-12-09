@@ -87,10 +87,10 @@ more than the machine holds. Don't restore it whole, even staggered:
 ## Model assignments
 
 Each agent's model is recorded (or derivable) from its role, per
-[`agent-hierarchy.md`](agent-hierarchy.md): release/high-stakes coordinators run
-the most capable tier, staging runs a strong/balanced tier, heavy design/"hard
-thinking" issues run a strong tier, ordinary bug/task workers run the
-plan-then-execute tier. A worktree's own plan doc often states its model on a
+[`agent-hierarchy.md`](agent-hierarchy.md): release agents and high-stakes
+issue agents run the most capable tier, staging (the coordinator) and heavy
+design/"hard thinking" issues run a strong tier, ordinary bug/task workers run
+the plan-then-execute tier. A worktree's own plan doc often states its model on a
 `**Model:**` line; when it doesn't, fall back to the role default. Preserve each
 agent's *previous* model across the restart — don't silently upgrade or downgrade.
 
@@ -162,9 +162,9 @@ resume." Keep it lean; it should contain:
   clean point (don't trust a half-finished build cache left by the crash),
   reconnect to your coordinator with a one-line "back after crash" note,
   resume from the plan doc.
-- **The agent hierarchy** — who reports to whom, so each agent knows which inbox
-  to route to. If a coordinator is itself not being restarted (a dormant
-  parent), name the acting coordinator to use instead.
+- **Who coordinates whom** — each agent's coordinator (normally staging), so
+  each agent knows which inbox to route to. If an agent's coordinator is itself
+  not being restarted, name the acting coordinator to use instead.
 - **Which agents were deliberately not restarted** — so a paused agent that was
   restarted by mistake knows to `/save` and stop.
 - **A pointer here** — "if your worktree wiring looks broken, stop and message

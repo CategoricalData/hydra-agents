@@ -9,7 +9,7 @@ It was extracted from the [Hydra](https://github.com/CategoricalData/hydra)
 project, which remains its first and reference consumer — but the framework is
 **project-agnostic** and **agent-runner-agnostic**. Nothing here is specific to
 Hydra's language/toolchain, and while the current fleet runs on Claude Code, the
-model (issue tree, worktrees, inbox protocol, promotion ladder) is plain files and
+model (milestones and issue links, worktrees, inbox protocol, promotion ladder) is plain files and
 git state that any agent framework can drive. Genuinely Claude-specific pieces
 (the hooks under `bin/claude-hooks/`, `claude-remote`, the runner adapter
 `bin/runners/claude-code.sh`) are labelled as such; everything else is neutral.
@@ -114,7 +114,7 @@ Fields:
 | `agentsDir` | Where the checkout lives, relative to the project root. Default `./agents`. |
 | `agentsVersion` | The pinned hydra-agents commit/tag this project expects. |
 | `issueUrlBase` | Your issue tracker's URL base, e.g. `https://github.com/ORG/REPO/issues/`. |
-| `issueRepo` | `owner/repo` for `gh` (used by the orphan-issue scan). |
+| `issueRepo` | `owner/repo` for `gh` (used by the spawn script and the unhomed-issue scan). |
 | `agentGuide` | The agent-context filename your runner auto-loads. Claude Code: `CLAUDE.md`. |
 | `spawnModel` | Default model tier for spawned agents. |
 | `runner` | The agent-runner adapter in `bin/runners/`. Default `claude-code`. |
@@ -157,12 +157,13 @@ the `/quota-pacing` skill at the user level (see [`docs/quota-pacing.md`](docs/q
 **5. Get started — spawn your first agent:**
 
 ```sh
-COORDINATOR=<coord-worktree> PARENT=<parent-issue> \
+COORDINATOR=<coord-worktree> \
   agents/bin/spawn-issue-worktree.sh <issue-number> <slug> "<issue title>"
 ```
 
 This creates a worktree + branch, seeds its inbox with a briefing, and launches a
-session. From there the fleet follows the lifecycle in
+session. `PARENT=<issue>` (for a sub-issue) and `MILESTONE=<name>` are optional;
+the script reads the milestone from the issue when you don't pass it. From there the fleet follows the lifecycle in
 [`docs/agent-handoff.md`](docs/agent-handoff.md) and
 [`docs/coordinator-workflow.md`](docs/coordinator-workflow.md).
 
@@ -173,17 +174,20 @@ session. From there the fleet follows the lifecycle in
 The full model is in [`docs/agent-hierarchy.md`](docs/agent-hierarchy.md); the
 essentials:
 
-- **The agent hierarchy mirrors the GitHub issue tree.** If issue N has children
-  M1/M2, the agent for N coordinates the agents for M1/M2 — derivable from the
-  tree, not from a separate org chart. The parent/child link is a
-  *blocking-dependency* edge: a parent can't finalize until its children do.
+- **One coordinator.** All coordination of issue agents is done by a single
+  coordinator: whoever spawned the agent (`COORDINATOR=`), normally the machine's
+  staging agent. Issue agents never coordinate each other.
+- **Milestones for releases; parent links are optional.** Each issue gets a
+  milestone for its target release when filed (or is flagged for the user to
+  assign one). A parent/child sub-issue link is used only for genuine
+  decomposition or dependency, and is a *blocking-dependency* edge: a parent
+  can't finalize until its children do.
 - **Two agent kinds.** *Issue agents* (one per GitHub issue) and *staging agents*
-  (one per machine, owning promotion + top-level non-issue duties). "Coordinator"
-  is a *responsibility* an issue agent takes on when its issue has active children
-  — not a third kind.
-- **Two homes for all work.** Issue-associated work → the issue-tree hierarchy;
-  top-level non-issue work (promotion, cross-machine coordination, orphan triage)
-  → staging. Nothing is homeless.
+  (one per machine, owning promotion, top-level non-issue duties, and the
+  coordinator *responsibility* — not a third kind).
+- **Two homes for all work.** Issue-associated work → issue agents, coordinated by
+  staging; top-level non-issue work (promotion, cross-machine coordination,
+  unhomed-issue triage) → staging itself. Nothing is homeless.
 - **Bare-repo + worktrees layout.** One long-lived worktree per branch; commits are
   visible across all worktrees via the shared object store; you push/fetch from one
   worktree and the result is global. See [`docs/worktree-workflow.md`](docs/worktree-workflow.md).

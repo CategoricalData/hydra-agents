@@ -13,7 +13,7 @@ Claude Code's `SendMessage` today, a tmux ping as the always-available fallback)
 tells the recipient it has arrived.
 
 This is the **transport layer** for the agentic workflows in
-[`agent-hierarchy.md`](agent-hierarchy.md): the coordinator chain, the new-issue
+[`agent-hierarchy.md`](agent-hierarchy.md): agent ↔ coordinator traffic, the new-issue
 proposal queue, handoffs, and cross-machine staging coordination all ride on it.
 This doc defines the mechanics (files, filenames, send/receive, polling); the
 hierarchy doc defines *who* messages *whom* and *why*. Read them together.
@@ -33,10 +33,10 @@ claude-hydra-messages/
   proposals/                       ← issue-proposal queue (distinct semantics!)
     pending/
       <id>.md                      ← awaiting the USER's disposition (authoritative
-                                     ONLY in the top coordinator's worktree)
+                                     ONLY in the coordinator's worktree)
     forwarded/
-      <id>.md                      ← a non-top agent's copy after it sent the
-                                     proposal up the chain (keeps its pending/ quiet)
+      <id>.md                      ← an issue agent's copy after it sent the
+                                     proposal to its coordinator (keeps pending/ quiet)
     approved/
       <id>.md                      ← user approved (verdict recorded); may be filed
     declined/
@@ -47,21 +47,21 @@ claude-hydra-messages/
                                      coordinator that owns the disposition; must
                                      carry a `blocking: yes|no` line)
     forwarded/
-      <id>.md                      ← asker's/mid-chain copy after sending it up
+      <id>.md                      ← asker's copy after sending it to its coordinator
     answered/
       <id>.md                      ← answer recorded AND routed back down to the
                                      asking agent (not done until the asker has it)
 ```
 
 `decisions/` carries **design questions** — "choose A or B for in-flight work."
-They bubble UP exactly like proposals (write to own `pending/`, send up-chain,
-move own copy to `forwarded/`, verify-after-copy at every hop), but differ in
-two ways: a coordinator ANSWERS what is within its own authority instead of
+They go UP exactly like proposals (write to own `pending/`, send to the
+coordinator, move own copy to `forwarded/`, verify-after-copy at every hop), but
+differ in two ways: the coordinator ANSWERS what is within its own authority instead of
 forwarding everything to the user, and the lifecycle is complete only when the
 answer has been routed back DOWN to the asking agent. A `blocking: yes` decision
 means an agent is stopped on it; the decisions hook surfaces those first. Never
 leave a design question sitting in a tmux pane or plan doc — file it here, so
-the top coordinator's queue is the single place the user looks.
+the coordinator's queue is the single place the user looks.
 
 `inbox/`/`outbox/` carry **messages** (a message is "done" once the *receiver*
 addresses it). `proposals/` carries **issue proposals** (a proposal is "done"
@@ -72,16 +72,19 @@ only once the *user* dispositions it — a different lifecycle; see
 
 Messages are not all peer-to-peer. The agent hierarchy gives them direction:
 
-- **Up the coordinator chain** — a leaf/issue agent addresses **its coordinator**
-  (the agent for its issue's parent): plans, milestones, questions, blockers, and
-  new-issue proposals. Who the coordinator is is derivable from the issue tree;
-  the spawn briefing seeds it as `$COORDINATOR`.
-- **Down the chain** — a coordinator addresses **its children**: assignments,
-  review verdicts, rebase/finalize signals, model-reset (promotion) instructions.
+- **Up to the coordinator** — an issue agent addresses **its coordinator** (the
+  agent that spawned it, normally staging): plans, milestones, questions,
+  blockers, and new-issue proposals. The spawn briefing seeds it as
+  `$COORDINATOR`; nothing about it is derived from the issue tree.
+- **Down from the coordinator** — the coordinator addresses **the agents it
+  coordinates**: assignments, review verdicts, rebase/finalize signals,
+  model-reset instructions.
 - **To/from staging** — an agent ready to land addresses the **staging agent**
-  for the handoff-to-`main`; staging addresses agents about landing status. A
-  child under a [coordination handoff](agent-hierarchy.md#coordination-handoff)
-  may correspond with *both* its coordinator (lifecycle) and staging (landing).
+  for the handoff-to-`main`; staging addresses agents about landing status.
+  Normally staging is also the coordinator, so this is the same inbox. An agent
+  whose coordinator is some other session (or one under a
+  [coordination handoff](agent-hierarchy.md#coordination-handoff)) corresponds
+  with *both* its coordinator (lifecycle) and staging (landing).
 - **Cross-machine, staging-to-staging** — the push-announcement / red-CI-claim
   channel between per-machine staging agents (see
   [`agent-hierarchy.md § cross-machine`](agent-hierarchy.md#cross-machine-staging-coordination)).
@@ -92,7 +95,7 @@ Messages are not all peer-to-peer. The agent hierarchy gives them direction:
 
 The transport is the same in every direction; the *address* (whose inbox you copy
 into) is what encodes the routing. When in doubt about who to address, the rule
-is: **route through the coordinator chain**, not directly to the user.
+is: **route through your coordinator**, not directly to the user.
 
 ## Filename format
 
@@ -542,16 +545,17 @@ until a receiver reads them. Full model in
 Transport specifics:
 
 - **Drafting agent** writes the proposal as a file into *its own*
-  `proposals/pending/<id>.md`, **sends it up the coordinator chain** using the
+  `proposals/pending/<id>.md`, **sends it to its coordinator** using the
   ordinary [Sending](#sending) sequence — copying it into the coordinator's
   `proposals/pending/`, not its `inbox/` — and then **immediately moves its own
-  copy to `proposals/forwarded/`**. That last step is what keeps a non-top
+  copy to `proposals/forwarded/`**. That last step is what keeps an issue
   agent's banner from nagging for a proposal it does not own the disposition of:
-  only the top coordinator's `pending/` accumulates awaiting-user proposals. The
-  draft text travels **verbatim**; a coordinator adds its recommendation as an
-  annotation, never rewrites or drops. A coordinator that is itself a child
-  forwards likewise, up to the top of the subtree the user checks in with.
-- **The queue lives with the top coordinator** (where the user checks in). The
+  only the coordinator's `pending/` accumulates awaiting-user proposals. The
+  draft text travels **verbatim**; the coordinator adds its recommendation as an
+  annotation, never rewrites or drops. A coordinator that is not where the user
+  checks in (a non-staging session that spawned agents) forwards likewise to
+  staging.
+- **The queue lives with the coordinator** (where the user checks in). The
   [proposals hook](../bin/claude-hooks/proposals-hook.sh) surfaces a **standing
   banner** — count + oldest-age — on every turn while `pending/` is non-empty,
   so a proposal is never lost in transcript noise. Unlike the inbox hook, it does

@@ -11,15 +11,17 @@ genuinely Claude-Code-specific mechanisms are labelled where they appear.
 
 ## The model and the roles
 
-- **[agent-hierarchy.md](agent-hierarchy.md)** — the organizing model. How the
-  agent tree mirrors the GitHub issue tree, the two agent kinds (issue vs.
-  staging) and the coordinator *responsibility*, the two homes for all work, the
+- **[agent-hierarchy.md](agent-hierarchy.md)** — the organizing model. The single
+  coordinator, milestones for release membership and optional parent links, the
+  two agent kinds (issue vs. staging) and the coordinator *responsibility*, the
+  two homes for all work, the
   new-issue proposal lifecycle, the design-decision channel, model selection by
   role, capability-tiered mentoring, context minimization, the autonomy dial,
   provenance/completion ownership, and cross-machine staging coordination. **Start
   here** for the "why" behind everything else.
-- **[coordinator-workflow.md](coordinator-workflow.md)** — the mechanics an issue
-  agent uses when it coordinates children: spawn → review → rebase/squash/verify →
+- **[coordinator-workflow.md](coordinator-workflow.md)** — the mechanics the
+  coordinator (normally staging) uses to run each issue agent: spawn → review →
+  rebase/squash/verify →
   pause → (reopen) → finalize, plus context-hygiene resets, fleet reconciliation
   (including cooperative cross-coordinator reconciliation), and the green-by-
   ancestry finalize check.

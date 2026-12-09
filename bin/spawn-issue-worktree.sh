@@ -10,24 +10,27 @@
 #   COORDINATOR=<coord-worktree> bin/spawn-issue-worktree.sh <issue-number> <slug> [<issue-title>] [--force-respawn]
 # Example:
 #   COORDINATOR=staging bin/spawn-issue-worktree.sh 425 clojure_json_decode "Clojure host's JSON decoder rejects kernel JSON"
-#   COORDINATOR=release_508 TYPE=task PARENT=508 \
-#     bin/spawn-issue-worktree.sh 557 worker_hierarchy "Establish a principled agent + issue hierarchy"
+#   COORDINATOR=staging TYPE=task PARENT=120 MILESTONE=1.2 \
+#     bin/spawn-issue-worktree.sh 123 agent_hierarchy "Establish a principled agent hierarchy"
 #
 # $COORDINATOR names the worktree whose inbox the new agent will address —
-# the entity that owns the ready-to-stage / question-answering relationship.
+# the entity that owns the ready-to-stage / question-answering relationship,
+# normally the staging agent that runs this script.
 # It varies per machine and per epoch (which session is currently coordinating);
 # there is no sensible hardcoded default, so the operator must set it.
 #
-# $TYPE selects the branch prefix so the branch name carries the issue type,
-# mirroring the issue tree (see docs/agent-hierarchy.md). One of
-# bug|feature|task|release; default bug. The branch, worktree, and tmux session
-# are all named ${TYPE}_${NUM}_${SLUG}.
+# $TYPE selects the branch prefix so the branch name carries the issue type
+# (see docs/agent-hierarchy.md). One of bug|feature|task|release; default bug.
+# The branch, worktree, and tmux session are all named ${TYPE}_${NUM}_${SLUG}.
 #
-# $PARENT is the parent issue number this agent's issue is a child of. It is
-# recorded in the seeded briefing so the agent/coordinator relationship is
-# derivable from the issue parent (every non-release issue should declare one;
-# see the mandatory-parent rule in docs/agent-hierarchy.md). Optional but
-# strongly recommended for non-release agents; omit for a release_* root.
+# $PARENT (optional, any TYPE) is the parent issue number, when this issue is
+# part of a larger issue's decomposition (a sub-issue link on GitHub). It is
+# recorded in the seeded briefing for context only; it does not change who
+# coordinates the agent. Most issues have no parent.
+#
+# $MILESTONE (optional) is the issue's milestone (its target release). If not
+# given, the script tries `gh issue view <num> --json milestone` and records the
+# milestone when one is set; a gh failure is ignored.
 #
 # $SPAWN_MODEL overrides the config's default model. The per-class model policy
 # lives in docs/agent-hierarchy.md.
@@ -52,8 +55,8 @@ if [ -z "${COORDINATOR:-}" ]; then
 fi
 
 if [ $# -lt 2 ]; then
-    echo "usage: COORDINATOR=<coord-worktree> [TYPE=bug|feature|task|release] [PARENT=<n>] [SPAWN_MODEL=<m>] \\" >&2
-    echo "       $0 <issue-number> <slug> [<title>] [--force-respawn]" >&2
+    echo "usage: COORDINATOR=<coord-worktree> [TYPE=bug|feature|task|release] [PARENT=<n>] [MILESTONE=<name>] \\" >&2
+    echo "       [SPAWN_MODEL=<m>] $0 <issue-number> <slug> [<title>] [--force-respawn]" >&2
     exit 2
 fi
 
@@ -66,7 +69,7 @@ GUIDE="$HA_AGENT_GUIDE"                       # e.g. CLAUDE.md
 ISSUE_URL="${HA_ISSUE_URL_BASE%/}/${NUM}"     # issue-tracker URL for this issue
 SPAWN_MODEL="${SPAWN_MODEL:-$HA_SPAWN_MODEL}"
 
-# Issue type drives the branch prefix so the branch name mirrors the issue tree.
+# Issue type drives the branch prefix so the branch name carries the issue type.
 TYPE="${TYPE:-bug}"
 case "$TYPE" in
     bug|feature|task|release) ;;
@@ -77,30 +80,30 @@ case "$TYPE" in
 esac
 
 PARENT="${PARENT:-}"
+MILESTONE="${MILESTONE:-}"
 
-# Mandatory-parent gate: every non-release issue must declare a parent, so the
-# agent tree mirrors the GitHub issue tree (see docs/agent-hierarchy.md §
-# Mandatory parent). release_* roots are the only parentless issues.
-if [ "$TYPE" != "release" ] && [ -z "$PARENT" ]; then
-    echo "error: PARENT is required for TYPE=$TYPE (only TYPE=release may omit it)." >&2
-    echo "       Pass PARENT=<issue-number> — the issue this one is a child of." >&2
-    echo "       If this issue genuinely has no parent, it is a release root: use TYPE=release." >&2
-    exit 2
+# Release membership is a GitHub milestone. If the operator did not name one,
+# read it from the issue; never fail the spawn over it (gh may be offline).
+if [ -z "$MILESTONE" ]; then
+    MILESTONE=$(gh issue view "$NUM" --repo "$HA_ISSUE_REPO" --json milestone \
+        --jq '.milestone.title // empty' 2>/dev/null || true)
 fi
 
-# Build the parent paragraph as a PLAIN variable, never as an inline
+# Build the parent/milestone lines as PLAIN variables, never as an inline
 # ${PARENT:+...} brace-expansion inside the heredoc: an apostrophe inside a
 # ${var:+...} alternate value in a heredoc breaks bash's brace-scan at RUNTIME,
-# which `bash -n` cannot catch. Assembling it here keeps the heredoc a simple
+# which `bash -n` cannot catch. Assembling them here keeps the heredoc a simple
 # variable interpolation.
 if [ -n "$PARENT" ]; then
-    PARENT_PARAGRAPH="**Parent issue:** #${PARENT} — your coordinator (${COORDINATOR}) manages this
-agent as part of the #${PARENT} subtree. Any issue you file must itself declare a
-parent (see the mandatory-parent rule in agents/docs/agent-hierarchy.md)."
+    PARENT_PARAGRAPH="**Parent issue:** #${PARENT} (this issue is part of #${PARENT}'s decomposition)"
 else
-    PARENT_PARAGRAPH="**Parent issue:** (none given) — if this is not a release root, ask your
-coordinator (${COORDINATOR}) which issue this is a child of. Every non-release
-issue must declare a parent (agents/docs/agent-hierarchy.md)."
+    PARENT_PARAGRAPH="**Parent issue:** (none)"
+fi
+if [ -n "$MILESTONE" ]; then
+    MILESTONE_LINE="**Milestone:** ${MILESTONE}"
+else
+    MILESTONE_LINE="**Milestone:** (none set) — if this issue targets a release, tell your
+coordinator so the user can assign a milestone (agents/docs/agent-hierarchy.md)."
 fi
 
 ROOT="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
@@ -281,6 +284,7 @@ cat > "$WT/claude-hydra-messages/inbox/${TS}-coordinator-assignment.md" <<EOF
 **Title:** ${TITLE}
 **Type:** ${TYPE}
 ${PARENT_PARAGRAPH}
+${MILESTONE_LINE}
 
 ## What
 
@@ -304,7 +308,7 @@ need: the ${GUIDE} startup checklist, this briefing, the new-issue proposal
 lifecycle + dependency test in agents/docs/agent-hierarchy.md, and the project
 references relevant to YOUR issue. You do NOT need the staging promotion-loop
 internals (agents/docs/branch-flow.md) or the coordinator lifecycle
-(agents/docs/coordinator-workflow.md) unless/until your issue takes on children.
+(agents/docs/coordinator-workflow.md).
 Read what your job needs, and no more.
 
 ## Coordination

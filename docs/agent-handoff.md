@@ -4,8 +4,8 @@ You are an agent assigned to exactly one GitHub issue, working in a dedicated
 worktree. This doc is the lifecycle from *your* side of the table — the
 companion to [`coordinator-workflow.md`](coordinator-workflow.md) (the same
 lifecycle from the coordinator's side) and
-[`agent-hierarchy.md`](agent-hierarchy.md) (the organizing model: the issue
-tree, the two agent kinds, proposals, autonomy).
+[`agent-hierarchy.md`](agent-hierarchy.md) (the organizing model: milestones and
+issue links, the two agent kinds, proposals, autonomy).
 
 This harness was first used with Claude Code sessions, but nothing here assumes
 that: other agent frameworks (OpenAI Codex has been used effectively) slot into
@@ -18,10 +18,10 @@ questions up, never touch shared state without approval.
 
 It arrives as a briefing in `claude-hydra-messages/inbox/`, seeded by
 [`bin/spawn-issue-worktree.sh`](../bin/spawn-issue-worktree.sh). It names your
-issue, your issue's parent, and your **coordinator** — the agent for your
-issue's parent, who answers questions, reviews your work, and signals each
-lifecycle step. Your branch, worktree, and session all carry the same
-`<type>_<NNN>_<slug>` name.
+issue, its milestone and parent issue (when it has them), and your
+**coordinator** — the agent that spawned you, normally the staging agent, who
+answers questions, reviews your work, and signals each lifecycle step. Your
+branch, worktree, and session all carry the same `<type>_<NNN>_<slug>` name.
 
 Read only what your role needs (the briefing's scoped reading list; see
 [`agent-hierarchy.md § Context minimization`](agent-hierarchy.md#context-minimization-role-appropriate-initial-context)) —
@@ -43,10 +43,11 @@ deep context for *your* issue, not the whole documentation surface.
    copy, **verify**, then archive). Never end a turn waiting on the user;
    make a best-guess call, record it in the plan-doc, and keep working. Your
    coordinator can redirect you if the guess was wrong.
-4. **Discovered work → proposal, not action.** Decide file-vs-fix-inline, run
-   the dependency test, and draft into `proposals/pending/` per
+4. **Discovered work → proposal, not action.** Decide file-vs-fix-inline,
+   propose a milestone, run the dependency test (a parent link only if the new
+   issue blocks yours), and draft into `proposals/pending/` per
    [`agent-hierarchy.md § New-issue proposals`](agent-hierarchy.md#new-issue-proposals-how-they-bubble-up-to-the-user);
-   forward it up and move your copy to `proposals/forwarded/`. You never file
+   send it to your coordinator and move your copy to `proposals/forwarded/`. You never file
    to GitHub yourself.
 5. **Review.** Your coordinator reviews your diff independently and returns a
    verdict; iterate until correct. If the coordinator's hypothesis is wrong,
@@ -60,8 +61,8 @@ deep context for *your* issue, not the whole documentation surface.
    and re-validate on every build target your change affects (not just a subset).
 7. **Handoff.** Message your coordinator that the branch is ready to stage.
    Landing on `origin/main` belongs to the staging agent; you never push
-   there, and you never file/close/comment/label/re-parent GitHub issues on
-   your own initiative.
+   there, and you never file/close/comment/label/re-parent GitHub issues or set
+   their milestones on your own initiative.
 8. **Pause and finalize.** After handoff you may be asked to `/save` and your
    session ended to save context — this is normal, not an error. Your commits
    are safe as a git ref in the shared repo; the plan-doc carries the rest.
@@ -83,11 +84,9 @@ ability to manage not just task direction but system resource usage (e.g.,
 concurrent heavy builds), so an agent that goes quiet or keeps working
 through unresolved confusion is a liability on both fronts.
 
-## Becoming a coordinator
+## When your issue gains children
 
-If the user approves a proposal as *your issue's child*, you take on the
-coordinator responsibility for it: read
-[`coordinator-workflow.md`](coordinator-workflow.md) at that point (not
-before), and expect a model escalation per
-[`agent-hierarchy.md § Model escalation`](agent-hierarchy.md#model-escalation-when-an-issue-agent-takes-on-children).
-Your own finalize gate now includes the child.
+If the user approves a proposal as *your issue's child* (the dependency test said
+it blocks your issue), you do **not** become its coordinator: your coordinator
+spawns and runs its agent. Your own finalize gate now includes the child — your
+issue cannot finalize until the child closes.

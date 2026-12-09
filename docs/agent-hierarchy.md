@@ -2,15 +2,14 @@
 
 Autonomous development runs as a fleet of LLM agent sessions ("agents") across
 one or more machines. This document defines how those agents are organized, how
-that organization mirrors the GitHub issue tree, how new-issue proposals reach
-the user, how each agent's initial context is scoped to its role, and the
+GitHub milestones and issue links relate to that organization, how new-issue
+proposals reach the user, how each agent's initial context is scoped to its role, and the
 operational realities an agent arriving cold would otherwise re-learn the
 expensive way.
 
 It is the structural companion to
-[`coordinator-workflow.md`](coordinator-workflow.md) (the mechanics an issue
-agent uses when it takes on the coordinator responsibility — spawning,
-reviewing, finalizing children), [`branch-flow.md`](branch-flow.md) (the
+[`coordinator-workflow.md`](coordinator-workflow.md) (the mechanics the
+coordinator uses to spawn, review, and finalize issue agents), [`branch-flow.md`](branch-flow.md) (the
 promotion ladder a change travels),
 [`cross-worktree-messages.md`](cross-worktree-messages.md) (the message-passing
 transport every workflow here rides on — inbox/outbox, the proposal queue,
@@ -20,17 +19,17 @@ routing by hierarchy), and [`agent-handoff.md`](agent-handoff.md)
 > **Terminology.** We call the sessions **agents**, not "workers." There are
 > two kinds: **issue agents** (assigned to one GitHub issue) and **staging
 > agents** (per-machine promotion + top-level duties). "Coordinator" is **not a
-> third kind** — it is a *responsibility* an issue agent takes on when its issue
-> has actively-worked children: it manages those child agents in addition to its
-> own issue. An issue agent with no children is just an issue agent; a
-> `release_*` agent is an issue agent whose issue is a release root and which
-> (almost always) coordinates children.
+> third kind** — it is a *responsibility* the staging agent holds: it spawns,
+> reviews, and finalizes the issue agents on its machine. An issue agent's
+> coordinator is whoever spawned it (the `COORDINATOR=` value at spawn), normally
+> the staging agent. Issue agents never coordinate other issue agents, even when
+> their issue has sub-issues; a `release_*` agent is just an issue agent.
 >
 > **Framework-agnostic.** This harness was first built around Claude Code (and
 > some artifact names reflect that history: `CLAUDE.md`, the `bin/claude-hooks/`
 > scripts, `claude-hydra-messages/`, `claude-remote`), but nothing in this model
 > assumes it. Other agent frameworks — OpenAI Codex has been used effectively — fill the
-> same roles: the issue tree, the briefing, the plan-doc, the inbox protocol, and
+> same roles: the milestones and issue links, the briefing, the plan-doc, the inbox protocol, and
 > the proposal queue are all plain files and git state any agent can read and
 > write. Where a mechanism below is substrate-specific (hooks, `tmux` quirks,
 > model names), treat it as the current implementation of a framework-neutral
@@ -46,59 +45,63 @@ routing by hierarchy), and [`agent-handoff.md`](agent-handoff.md)
 
 ## The core principle
 
-**The agent parent-child hierarchy mirrors the GitHub issue parent-child
-hierarchy.** A coordinator's scope is derivable from the issue tree, not from
-tribal knowledge. If issue N has children M1, M2, then the agent for N is the
-coordinator for the agents on M1 and M2 — by that fact alone, not by any
-separate designation.
+**One coordinator, and GitHub milestones for release membership.** All
+coordination of issue agents is done by a single coordinator: the machine's
+staging agent, or more precisely whichever agent spawned the issue agent (its
+`COORDINATOR=`). The agent hierarchy is deliberately flat — coordinator → issue
+agents — and does not mirror the GitHub issue tree.
 
-Crucially, **the parent/child link is a blocking-dependency edge, not an
-org-chart line.** A child issue is a *dependency* of its parent: the parent
-cannot finalize until the child does. This is what makes the tree shape
-meaningful — it is a faithful picture of the real dependency graph — and it is
-what decides parentage (see [The dependency test](#the-dependency-test)).
+Release membership is a **milestone** on each issue (e.g. milestone `1.2`), not
+a parent link to a release issue. A release need not be the parent of anything.
+
+Parent/child **sub-issue links are optional.** Use them only for genuine
+decomposition (a large issue split into increments, a design issue's sub-parts)
+or a real blocking dependency. Where a parent link exists, it is a
+**blocking-dependency edge, not an org-chart line**: the parent cannot finalize
+while a child is open. The [dependency test](#the-dependency-test) decides
+whether a link belongs; most issues have none.
 
 ## Two homes for all work
 
 Partition **all** work into exactly two categories:
 
-1. **Issue-associated work** → handled by the agent hierarchy that mirrors the
-   issue tree (below).
+1. **Issue-associated work** → handled by issue agents, one per issue, each
+   coordinated by the agent that spawned it (normally staging).
 2. **Top-level, non-issue work** (promotion to `origin/main`, cross-machine
-   coordination, orphan-issue triage, fleet reconciliation) → handled by
-   **staging agents** (below).
+   coordination, unhomed-issue triage, fleet reconciliation) → handled by
+   **staging agents** directly (below).
 
-Nothing falls outside these two homes. Historically "homeless" work (a bug with
-no obvious owner) defaulted to whoever ran staging, blurring the two; the
-partition gives every kind of work a principled home.
+Nothing falls outside these two homes. The partition is about who *does* the
+work, not who coordinates it: staging coordinates the issue agents in the first
+home and does the work of the second itself. Work with no obvious owner gets an
+issue and an issue agent, rather than being absorbed ad hoc into staging's own
+duties.
 
-**Worked example (from Hydra, 2026-07-06).** The
-[#416](https://github.com/CategoricalData/hydra/issues/416) subtree ("promote the
-build system into Hydra") has 15 children, coordinated on the `feature_416` side
-(e.g. `bug_551`). Everything else under the #508 (Hydra 0.17) release — issues
-like `bug_548/549/550/552` and `task_557` — sits on the #508 side, currently
-staging-owned with an ownership transfer to `release_508_hydra_0_17` in progress.
-That transfer *is* the two-homes partition resolving in real time: issue-work
-migrating from staging's ad-hoc ownership into the issue-tree hierarchy. See
-[Coordination handoff](#coordination-handoff).
+**Worked example.** Release `1.2` has fifteen open issues, all carrying
+milestone `1.2`. One of them, #120 ("redesign the build system"), was split into
+increments #121–#124, filed as sub-issues of #120. The staging agent spawns and
+coordinates the agents for #121–#124 exactly as it does the agents for the other
+milestone issues; the agent for #120 coordinates nobody — #120 simply cannot
+finalize until #121–#124 close.
 
-## The issue tree
+## Milestones and the issue tree
 
-- **`release` issue type.** Top-level release umbrellas are typed `Release` and
-  their agents are named `release_NNN_*` (e.g. `release_508_hydra_0_17`), so
-  top-level status is legible from the branch name exactly like
-  `bug_`/`feature_`/`task_`.
-- **Every issue declares a parent, EXCEPT `release_*` issues** — the roots.
-- **Agent-created issues MUST declare a parent at creation.** This is the
-  enforceable rule that prevents a repeat of the #416 subtree (filed entirely
-  parentless). See [Mandatory parent](#mandatory-parent-the-enforceable-rule).
-- Humans may occasionally create a non-release issue without a parent. A staging
-  duty (the [orphan-issue scan](#staging-agents)) finds these and prompts the
-  user to assign a parent. **There should be no parentless issues other than
-  `release_*`.**
+- **Every issue gets a milestone for its target release when filed**, or is
+  flagged for the user to assign one. Agent drafts carry a proposed milestone.
+  See [Milestones and parent links](#milestones-and-parent-links-the-filing-rule).
+- **Parent links are optional**, for genuine decomposition or blocking
+  dependency only.
+- **`release` issue type (optional).** A project may track each release's own
+  procedure in a `Release`-typed issue whose agent is named `release_NNN_*`
+  (e.g. `release_100_v1_2`), so release work is legible from the branch name
+  exactly like `bug_`/`feature_`/`task_`. A release issue is not the parent of
+  the release's other issues; membership is the milestone.
+- Humans may occasionally file an issue with neither a milestone nor a parent. A
+  staging duty (the [unhomed-issue scan](#staging-agents)) finds these and asks
+  the user to assign a milestone (or a parent).
 
-The mechanism is GitHub's native sub-issue (parent/child) links, not a
-convention in issue bodies.
+The mechanisms are GitHub's native milestones and sub-issue (parent/child) links,
+not conventions in issue bodies.
 
 **One issue → one active agent branch.** A given issue number has at most one
 *active* agent branch at a time. Branch names encode the type
@@ -116,54 +119,47 @@ work](#two-homes-for-all-work):
 
 ### Issue agent
 Assigned to exactly one GitHub issue. Implements its issue, responds to review,
-rebases/squashes/verifies, and hands off. Every agent in the issue tree is an
-issue agent — including release agents.
+rebases/squashes/verifies, and hands off. Release agents (`release_NNN_*`) are
+issue agents too.
 
-**The coordinator responsibility.** An issue agent whose issue has
-actively-worked children *additionally* manages those children — this is what we
-mean by "coordinator." It is a **responsibility layered on top of being an issue
-agent, not a separate kind**:
+**An issue agent never coordinates other issue agents.** If its issue is
+decomposed into sub-issues, the coordinator spawns and runs the agents for those
+children; the parent issue's agent keeps working its own scope, and its finalize
+gate waits for the children (see
+[Finalizing](#finalizing-a-parent-waits-for-its-children)).
 
-- An issue agent with no children is just an issue agent.
-- The moment its issue spawns active sub-issues, it *takes on* the coordinator
-  responsibility for exactly those direct children: spawn → review →
-  rebase/squash/verify → pause → (reopen if needed) → finalize (full lifecycle in
-  [`coordinator-workflow.md`](coordinator-workflow.md)). It still owns its own
-  issue's implementation the whole time.
-- When those children finalize, the responsibility lapses and it is a plain issue
-  agent again.
+### The coordinator responsibility
+The staging agent holds the coordinator responsibility for every issue agent it
+spawns: spawn → review → rebase/squash/verify → pause → (reopen if needed) →
+finalize (full lifecycle in [`coordinator-workflow.md`](coordinator-workflow.md)).
+An issue agent's coordinator is whoever spawned it — the `COORDINATOR=` value the
+spawn script records in its briefing — normally the machine's staging agent.
 
-Because the responsibility attaches to the issue *position* (does my issue have
-active children?), a coordinator's scope is derivable from the issue tree — no
-separate designation, no session class to provision.
-
-A **`release_NNN_*` agent** is an issue agent whose issue is a release root (no
-parent). It almost always carries the coordinator responsibility for its
-subtree, runs the most capable model, and holds the longest-horizon context.
+There is no intermediate layer, so routing is one hop: issue agent ↔ coordinator
+↔ user. Nothing about an agent's coordinator is derived from the issue tree.
 
 ### Staging agent
-Per machine; not an issue agent and never carries the coordinator
-responsibility. Owns promotion + top-level non-issue duties. See
+Per machine; not an issue agent. Owns promotion, the top-level non-issue duties,
+and the coordinator responsibility for the issue agents it spawns. See
 [Staging agents](#staging-agents) below.
 
 ### Coordination handoff
-Coordination for an issue subtree can start out held by a staging agent — the
-default home for anything without a principled owner — and later transfer to a
-dedicated coordinator once one is spawned. This is exactly the transition the
-messaging/hierarchy model codifies: staging sheds its ad-hoc issue-coordination
-as the issue-tree hierarchy fills in. When it happens:
+Coordination of an issue agent can move from one coordinator to another — for
+example when a staging agent is retired and a new one takes over, or when an
+operator spawned an agent from some other session and staging later adopts it.
+When it happens:
 
-- **The new coordinator is not instantly up to speed.** A freshly-spawned
-  coordinator inherits the *position* immediately but not the *context* — the
-  outgoing staging agent holds the live state (which children are in flight,
-  what's verified, what's blocked). Treat handoff as a briefing, not a switch:
-  the incoming coordinator reads the staging agent's plan-doc and inbox, and
-  until it has absorbed that, **the staging agent remains the authoritative
-  source of current state** and questions route to it.
-- **The children's parent pointer moves with the coordination.** Once the
-  coordinator owns the subtree, its children report to the coordinator's inbox,
-  not staging's — but staging still owns their eventual landing to `main` (the
-  promotion half). A child under handoff may legitimately have *two*
+- **The new coordinator is not instantly up to speed.** It inherits the
+  *position* immediately but not the *context* — the outgoing coordinator holds
+  the live state (which agents are in flight, what's verified, what's blocked).
+  Treat handoff as a briefing, not a switch: the incoming coordinator reads the
+  outgoing one's plan-doc and inbox, and until it has absorbed that, **the
+  outgoing coordinator remains the authoritative source of current state** and
+  questions route to it.
+- **The agent's coordinator pointer moves explicitly.** Tell each affected agent,
+  in its inbox, who its coordinator now is; from then on it routes questions,
+  proposals, and handoffs to the new coordinator's inbox. Landing on `main` stays
+  with staging throughout, so an agent whose coordinator is not staging has two
   correspondents: its coordinator for review/lifecycle, staging for landing.
 - **Record the handoff in both plan-docs** so a cold resume on either side knows
   who currently owns what. An un-recorded handoff is how "who owns bug_NNN?"
@@ -181,8 +177,8 @@ proposal is lost.
 
 Before anything else, decide whether the discovered work is even a *new issue* at
 all, or something to just fix inline in the current worktree. The discriminator
-is **scope, size, and coupling** — not dependency (dependency decides parentage
-*after* you've decided to file).
+is **scope, size, and coupling** — not dependency (dependency decides whether
+the new issue gets a parent link, *after* you've decided to file).
 
 **Fix it here, no new issue, when it is all of:**
 - **In scope** — a reasonable reviewer would expect this fix as part of the
@@ -217,60 +213,60 @@ issue for the proper fix (e.g. a migration shim inline, with a follow-up issue
 for the real solution). Don't let filing an issue block a safe stopgap; don't let
 an inline stopgap leave the deeper problem unrecorded.
 
-Once you've decided it *is* a new issue, the dependency test sets its parent.
+Once you've decided it *is* a new issue, propose its milestone and run the
+dependency test to decide whether it needs a parent link.
 
 ### The dependency test
 
-This is what decides parentage. When an agent discovers issue-worthy work, it
-applies one factual test:
+This decides whether a new issue gets a parent link. When an agent discovers
+issue-worthy work, it applies one factual test:
 **does closing this new issue block *my* issue from closing?**
 
-- **Yes → it is my child.** The dependency is real; I become its parent (and its
-  coordinator), and my own finalize gate now includes it. I draft it with
-  `parent = me`.
-- **No → it is not my child.** I still draft it (I have the most context), but I
-  propose the parent whose closure it actually gates — the relevant issue, or a
-  `release_*` root if it's free-floating — and hand the draft up for that parent
-  to own.
+- **Yes → it is my child.** The dependency is real; I draft it with
+  `parent = me`, and my own finalize gate now includes it. The coordinator, not
+  I, spawns and runs its agent.
+- **No → no parent link.** I still draft it (I have the most context), with the
+  milestone it targets — usually my own issue's milestone, or a later one if it
+  can wait — and hand the draft to my coordinator. If it genuinely blocks some
+  *other* issue, I propose that issue as its parent.
 
 **Default to non-blocking when unsure.** Under-claiming is cheaply reversible
-(re-parent later — the [orphan scan](#mandatory-parent-the-enforceable-rule)
-surfaces mis-parented work); over-claiming inflates your finalize gate and can
-stall a release on a tangential issue. The tree's shape is therefore as flat as
-the dependencies are and as deep as they must be — never deep for structure's
-own sake.
+(add the link later); over-claiming inflates your finalize gate and can stall a
+release on a tangential issue. The tree's shape is therefore as flat as the
+dependencies are and as deep as they must be — most issues have no parent at
+all.
 
 ### The lifecycle (draft → bubble → digest → disposition → file)
 
-1. **Draft at the leaf.** The discovering agent writes the full issue text
-   (title, body, `parent` per the dependency test) as a **file**, not a
+1. **Draft where it is discovered.** The discovering agent writes the full issue text
+   (title, body, proposed milestone, and a `parent` only if the dependency test
+   says yes) as a **file**, not a
    throwaway message: `claude-hydra-messages/proposals/pending/<id>.md`. A file
    survives context loss, session death, and check-in gaps; a chat line does
    not. It leaves `pending/` only when the user dispositions it.
-2. **Bubble up the coordinator chain, verbatim.** The draft text travels
-   *unchanged*. Each coordinator **annotates a recommendation** — file / decline
-   / merge-into-#N / defer — with its reasoning, and forwards it up. **A
-   coordinator never drops or rewrites a proposal.** It filters by *recommending*,
+2. **Send it to the coordinator, verbatim.** The draft text travels
+   *unchanged*. The coordinator **annotates a recommendation** — file / decline
+   / merge-into-#N / defer — with its reasoning, and queues it for the user.
+   **The coordinator never drops or rewrites a proposal.** It filters by *recommending*,
    not by deleting: a probable duplicate is forwarded flagged "probable dup of
    #N, recommend decline," so the user still sees it. The user sees **every
    distinct proposal**.
 3. **Digest to the user (periodic, with urgent override).** Proposals are
    batched into a digest presented at a coordinator↔user check-in — the user
-   checks in with coordinators frequently, so the proposal travels to where the
+   checks in with the coordinator frequently, so the proposal travels to where the
    user is already looking. **Urgent / release-blocking / red-main** proposals
    bypass the batch and interrupt out-of-band immediately (attention-marker).
-4. **User dispositions.** Approve / decline / re-parent. The proposal file moves
-   to `proposals/approved/` or `proposals/declined/` with the verdict recorded.
+4. **User dispositions.** Approve / decline / change the milestone or parent.
+   The proposal file moves to `proposals/approved/` or `proposals/declined/`
+   with the verdict recorded.
 5. **File on approval only.** Filing happens only after explicit user approval
    (the issue-filing rule in the project's harness guide). The **filer** is
-   whoever holds the conversation (usually the top coordinator) — it need not be
-   the drafter; the draft is a complete, parent-stamped artifact any agent can
-   file faithfully, so a paused or finished leaf never blocks filing.
-6. **Spawn the child agent = the issue-tree parent.** Spawning is a coordination
-   act, owned by the coordinator for the new issue's parent. If the proposer
-   claimed the issue as its own child (dependency test = yes), the proposer *is*
-   that parent and spawns it. If not, the proposer is usually a *sibling* of the
-   new issue and does **not** spawn it — the real parent does.
+   whoever holds the conversation (usually the coordinator) — it need not be
+   the drafter; the draft is a complete, milestone-stamped artifact any agent can
+   file faithfully, so a paused or finished issue agent never blocks filing.
+6. **The coordinator spawns the new agent.** Spawning is a coordination act,
+   owned by the coordinator (normally staging), whether or not the new issue is
+   a child of the proposer's issue. The proposer never spawns it.
 
 ### No proposal is ever lost in the noise (hard requirement)
 
@@ -293,11 +289,11 @@ mechanisms guarantee it is impossible to miss:
   never silently expires.
 
 **The pending queue is single-truth: it lives only in the worktree that holds
-the disposition point — the top coordinator** (where the user checks in). A
-leaf/non-top agent that drafts a proposal:
+the disposition point — the coordinator** (where the user checks in). An issue
+agent that drafts a proposal:
 
 1. writes it into its *own* `proposals/pending/<id>.md`,
-2. sends it up the coordinator chain (ordinary message transport, copying into
+2. sends it to its coordinator (ordinary message transport, copying into
    the coordinator's `proposals/pending/` — `mkdir -p` it first if the recipient
    worktree predates the proposals tooling), and
 3. moves its own copy to `proposals/forwarded/` **only after verifying the copy
@@ -305,14 +301,14 @@ leaf/non-top agent that drafts a proposal:
    nag for a proposal whose disposition it does not own, and so "forwarded"
    records verified state, not intent.
 
-Only the top coordinator's `pending/` accumulates awaiting-user proposals, and
-only there does the banner fire. A coordinator that is *itself* a child of a
-higher coordinator forwards likewise, until the proposal reaches the top of the
-subtree the user checks in with. **Every hop is verified separately** — a
-proposal is not "with the user" until it sits in the queue the user actually
-checks; an agent reporting "awaiting user decision" should be able to point at
-that queue entry (a mid-chain coordinator holding an un-forwarded proposal is
-the observed failure mode). See
+Only the coordinator's `pending/` accumulates awaiting-user proposals, and only
+there does the banner fire. If an agent's coordinator is not the session the user
+checks in with (an agent spawned from some other session), that coordinator
+forwards likewise to staging. **Every hop is verified separately** — a proposal
+is not "with the user" until it sits in the queue the user actually checks; an
+agent reporting "awaiting user decision" should be able to point at that queue
+entry (a coordinator holding an un-forwarded proposal is the observed failure
+mode). See
 [`cross-worktree-messages.md § Issue proposals`](cross-worktree-messages.md#issue-proposals-a-distinct-channel)
 for the transport mechanics (filenames, copy-before-archive, crash recovery).
 The banner always shows on the holding coordinator's surface; the
@@ -334,18 +330,19 @@ differences:
 1. **Every decision file carries `blocking: yes|no`.** Blocking means the
    asking agent is STOPPED; the banner sorts these first and they set the
    sweep priority.
-2. **Coordinators answer, not just forward.** Each hop answers what is within
-   its own authority (design calls scoped to its subtree) and forwards up only
-   genuinely user-level questions. Most decisions should die before reaching
-   the user.
-3. **The lifecycle completes DOWNWARD.** An answer recorded at the top is not
-   a disposition: the file moves to `answered/` only once the answer has been
-   routed back down the chain to the asking agent (verify-after-copy at every
-   hop). "Answered but never relayed" is the second half of the failure mode.
+2. **The coordinator answers, not just forwards.** It answers what is within
+   its own authority (design calls within the work it coordinates) and forwards
+   to the user only genuinely user-level questions. Most decisions should die
+   before reaching the user.
+3. **The lifecycle completes DOWNWARD.** An answer recorded by the coordinator
+   or the user is not a disposition: the file moves to `answered/` only once the
+   answer has been routed back down to the asking agent (verify-after-copy at
+   every hop). "Answered but never relayed" is the second half of the failure mode.
 
 An agent that finds itself pausing on any question it cannot own MUST file a
 decision rather than idling silently: write `decisions/pending/<id>.md` (the
-question, the options, its own recommendation, `blocking:` flag), send it up,
+question, the options, its own recommendation, `blocking:` flag), send it to
+its coordinator,
 move the copy to `forwarded/`, and — if non-blocking — continue on its
 best-guess with the guess documented in the plan doc.
 
@@ -353,80 +350,73 @@ best-guess with the guess documented in the plan doc.
 
 The model an agent runs is part of its role definition, not an incidental spawn
 parameter. `spawn-issue-worktree.sh`'s `SPAWN_MODEL` is the mechanism; this
-table governs how the spawning parent sets it. (The names below are a current
+table governs how the coordinator sets it. (The names below are a current
 Claude lineup; the durable content is the role → capability-tier mapping. An
 agent on a different framework maps the same roles onto that framework's
 strongest / balanced / plan-then-execute tiers.)
 
 | Agent role | Model tier | Why |
 |---|---|---|
-| **Release agent** (`release_NNN_*`) | most capable available | Root of an issue subtree; longest-horizon context; every downstream agent inherits the consequences of its coordination quality. |
-| **High-stakes coordinator** (large / long-running / architecturally consequential subtree) | most capable | "High-stakes" is decided by the spawning parent or the user. |
+| **Release agent** (`release_NNN_*`, where a project uses release issues) | most capable available | Release-procedure work spanning a whole milestone. |
+| **High-stakes issue agent** (large / long-running / architecturally consequential issue) | most capable | "High-stakes" is decided by the coordinator or the user. |
+| **Staging agent / coordinator** (per-machine promotion, top-level duties, coordination of every issue agent it spawns) | strong/balanced | Sustained cross-machine reasoning and merge judgment. |
 | **Simple issue agent** (single well-scoped bug/task, implement-and-hand-off) | plan-then-execute tier | Bulk of wall time is mechanical build/regen/verify; a planning-capable model stays in the loop for planning/triage via mode-switching. |
-| **Staging agent** (per-machine promotion + top-level duties) | strong/balanced | Sustained cross-machine reasoning and merge judgment. |
-| **Agent needing sustained planning/analysis** beyond the simple profile | strong/balanced | At the discretion of the spawning parent or the user. |
+| **Agent needing sustained planning/analysis** beyond the simple profile | strong/balanced | At the discretion of the coordinator or the user. |
 
-### Model escalation when an issue agent takes on children
+### Re-tiering an issue agent mid-life
 
-An issue agent's responsibilities can grow mid-life: one running the
-plan-then-execute tier that discovers a *true dependency* (dependency test = yes)
-has just taken on the coordinator responsibility, and coordination is exactly the
-sustained-planning work that tier is under-provisioned for. Handle it as an
-explicit lifecycle event, riding the
+Gaining sub-issues does not change an issue agent's role — the coordinator runs
+the children's agents — so it is no reason to change its model. Re-tier an agent
+only when its *own* work turns out harder (or easier) than its spawn-time tier
+suits. Handle it as an explicit lifecycle event, riding the
 [context-hygiene reset](coordinator-workflow.md#context-hygiene-an-ongoing-duty-not-a-lifecycle-step)
-that already exists:
+that already exists: at a safe boundary (not mid-operation), the coordinator has
+the agent `/save` its plan-doc and restart at the new tier. Escalate to the
+most-capable tier only if the work is high-stakes — the same "high-stakes is the
+coordinator's or user's call" rule as the spawn-time table.
 
-- **Trigger:** the agent's proposal is approved *as its own child* (it becomes a
-  parent). That approval is a clean, safe boundary — not mid-operation.
-- **Action:** the coordinator relaying the approval has the agent `/save` its
-  plan-doc (now also a coordination brief for the new child) and restart at the
-  class-appropriate model.
-- **Target tier:** default plan-then-execute → strong/balanced on becoming a
-  parent; escalate to the most-capable tier only if the new subtree is
-  high-stakes — the same "high-stakes is the parent's or user's call" rule as the
-  spawn-time table. One small dependency makes a balanced coordinator, not a
-  top-tier one.
+### Capability-tiered mentoring across a coordinator/agent model gap
 
-### Capability-tiered mentoring across a parent/child model gap
-
-Because the model tiers differ across the hierarchy, a parent coordinator is
-often running a **more capable model** than its child. When that gap exists, the
+Because the model tiers differ by role, the coordinator often runs a **more
+capable model** than the issue agents it coordinates. When that gap exists, the
 review relationship is not just lifecycle bookkeeping — it is **mentoring**: the
-more-capable parent sharpens the child's thinking, catches errors, and supplies
-context the child couldn't have. Two disciplines make this work, and both matter:
+more-capable coordinator sharpens the agent's thinking, catches errors, and
+supplies context the agent couldn't have. Two disciplines make this work, and
+both matter:
 
-- **The child owns its hard problems — it does not throw them upward.** The child
+- **The agent owns its hard problems — it does not throw them upward.** The agent
   is expected to *solve* the difficult design decisions in its scope, then bring
-  its **worked solution** to the parent for review: "here is the decision, my
+  its **worked solution** to the coordinator for review: "here is the decision, my
   analysis, the approach I chose and why, the alternatives I rejected and the
   tradeoff — does this hold?" That is the correct shape. "Here is a hard fork, you
   pick" is throwing up its hands — not acceptable; it abdicates a decision the
-  child owns and wastes the point of provisioning a capable child. Lead with
+  agent owns and wastes the point of provisioning a capable agent. Lead with
   analysis and a lean, never a blank ask. (The only legitimate blank-ish ask is
   after *genuinely* working a problem and being unable to distinguish two options
   on the merits — and even then, present both with the tradeoff, not "what do I
-  do?") A parent models this upward too: it brings *its* parent a recommendation
-  with reasoning, never "what should I do?"
-- **But the child *does* surface the calls that could genuinely use a smarter
-  look.** The flip side of "own your problems" is not "never ask." A child should
-  proactively route to the parent the design decisions where a more-capable model
-  plausibly sees something it can't — the load-bearing splits, the novel/
+  do?") The coordinator models this upward too: it brings the user a
+  recommendation with reasoning, never "what should I do?"
+- **But the agent *does* surface the calls that could genuinely use a smarter
+  look.** The flip side of "own your problems" is not "never ask." An agent should
+  proactively route to the coordinator the design decisions where a more-capable
+  model plausibly sees something it can't — the load-bearing splits, the novel/
   unproven paths, the behavior-changing flips, anything with a subtle or
   irreversible downside. Silent over-confidence on a genuinely hard call is as bad
-  as helpless under-confidence. The parent's job is to make those calls *better*,
-  not to make them.
-- **The child respects the parent's context budget.** The parent is usually the
-  longer-lived, higher-stakes session; do not flood it with routine status or
-  every small decision. Batch routine updates; reserve interrupts for the
-  genuinely-review-worthy calls above and for blockers. A well-run child makes the
-  parent's attention *count* — surfacing the few decisions that need the smarter
-  model, handling the rest itself.
+  as helpless under-confidence. The coordinator's job is to make those calls
+  *better*, not to make them.
+- **The agent respects the coordinator's context budget.** The coordinator is the
+  longer-lived, higher-stakes session, shared by every agent it coordinates; do
+  not flood it with routine status or every small decision. Batch routine
+  updates; reserve interrupts for the genuinely-review-worthy calls above and for
+  blockers. A well-run agent makes the coordinator's attention *count* —
+  surfacing the few decisions that need the smarter model, handling the rest
+  itself.
 
 The asymmetry to internalize: **cheap to bring a worked design call for review;
 expensive to guess wrong on one silently, and also expensive to abdicate one that
-was yours to make.** The parent raises the bar on the child deliberately — "own
-the calls; I make them better, not for you" — while keeping the door open for the
-hard ones.
+was yours to make.** The coordinator raises the bar on the agent deliberately —
+"own the calls; I make them better, not for you" — while keeping the door open
+for the hard ones.
 
 ## Context minimization: role-appropriate initial context
 
@@ -437,9 +427,8 @@ scoped by role:
 
 | Role | Needs at startup | Does *not* need |
 |---|---|---|
-| **Issue agent** (no children yet) | Deep project context for *its* issue (the relevant recipes, references, package docs); the agent lifecycle ([`agent-handoff.md`](agent-handoff.md)); the proposal lifecycle + dependency test from this doc | Staging internals — the promotion loop mechanics, cross-machine push protocol, WIP-gate details |
-| **Issue agent with the coordinator responsibility** (has children) | The above, plus the hierarchy + coordinator lifecycle ([`coordinator-workflow.md`](coordinator-workflow.md)) and this doc's proposal/finalize model. This reading is layered on when it takes on children — not front-loaded on a childless issue agent | Deep project internals beyond what its own issue demands |
-| **Staging agent** | The promotion loop + branch-flow ([`branch-flow.md`](branch-flow.md)), cross-machine coordination (below), staging's non-issue duties, and *awareness* of the coordinator workflow (enough to hand off correctly) | The full depth of project-internal knowledge an issue agent needs — it promotes and coordinates, it does not implement core changes |
+| **Issue agent** | Deep project context for *its* issue (the relevant recipes, references, package docs); the agent lifecycle ([`agent-handoff.md`](agent-handoff.md)); the proposal lifecycle + dependency test from this doc | Staging internals — the promotion loop mechanics, cross-machine push protocol, WIP-gate details — and the coordinator lifecycle |
+| **Staging agent (the coordinator)** | The promotion loop + branch-flow ([`branch-flow.md`](branch-flow.md)), the coordinator lifecycle ([`coordinator-workflow.md`](coordinator-workflow.md)), cross-machine coordination (below), staging's non-issue duties, and this doc's proposal/finalize model | The full depth of project-internal knowledge an issue agent needs — it promotes and coordinates, it does not implement core changes |
 
 Practically, this means **the spawn briefing points each role at its scoped
 reading list, not at "read the whole harness guide."** The harness guide remains
@@ -448,29 +437,33 @@ agent gets a narrower manifest seeded in its briefing (see the seeded assignment
 in [`spawn-issue-worktree.sh`](../bin/spawn-issue-worktree.sh)). The governing
 principle: *an agent reads what it must to do its job well, and no more.*
 
-## Mandatory parent (the enforceable rule)
+## Milestones and parent links (the filing rule)
 
-No agent — leaf, coordinator, release, or staging — creates a GitHub issue
-without declaring a parent (except a `release_*` root). Because issue filing is
-itself user-gated (below), the parent is part of the draft the agent shows the
-user; the [dependency test](#the-dependency-test) answers "which issue is this a
-child of?" as a required field of every issue draft, alongside title and body.
+No agent — issue or staging — drafts a GitHub issue without a proposed
+milestone. Because issue filing is itself user-gated (below), the milestone is
+part of the draft the agent shows the user, alongside title and body: the
+release the issue targets (e.g. `1.2`), or an explicit "no milestone yet — user
+to assign" flag when the agent cannot tell. A parent link is optional: include
+one only when the [dependency test](#the-dependency-test) says the new issue
+genuinely blocks an existing issue, or when it is an increment of a larger issue
+being decomposed.
 
-The staging orphan-issue scan is the backstop:
+The staging unhomed-issue scan is the backstop:
 [`bin/scan-orphan-issues.sh`](../bin/scan-orphan-issues.sh) periodically lists
-parentless non-release open issues so any that slipped through (or were filed by
-a human) get surfaced to the user for parenting. It is read-only — it never
-re-parents on its own.
+open non-release issues with neither a milestone nor a parent, so any that
+slipped through (or were filed by a human) get surfaced to the user for a
+milestone (or parent) assignment. It is read-only — it never assigns either on
+its own.
 
 ## Issue filing is always user-gated
 
-No agent — at any layer of the hierarchy — files, closes, comments on, labels,
-or re-parents GitHub issues on its own initiative. The invariant is
-**draft-and-show**: prepare the full text (including the parent link), surface it
-through the coordinator chain to the user, and act only on explicit approval.
-This inherits directly from the issue-filing rule in the project's harness guide
-and applies without exception to every layer. "Draft the issue" means *show me*,
-not *file it*.
+No agent — issue or staging — files, closes, comments on, labels, sets the
+milestone of, or re-parents GitHub issues on its own initiative. The invariant is
+**draft-and-show**: prepare the full text (including the milestone and any parent
+link), surface it through the coordinator to the user, and act only on explicit
+approval. This inherits directly from the issue-filing rule in the project's
+harness guide and applies without exception to every agent. "Draft the issue"
+means *show me*, not *file it*.
 
 To make the slip structurally harder, make "show the draft" the **terminal step**
 of any issue-drafting task — not a step that can be skipped when intent seems
@@ -602,18 +595,21 @@ downstream is mechanical. Provenance decides whether that one gate is active.
 
 ## Finalizing: a parent waits for its children
 
-Because the parent/child link is a blocking-dependency edge, **a parent issue
-cannot be finalized until all of its child issues are closed.** This extends the
+Because a parent/child link is a blocking-dependency edge, **an issue that has
+children cannot be finalized until all of them are closed.** This extends the
 finalize gate in [`coordinator-workflow.md`](coordinator-workflow.md#agent-lifecycle):
-finalize keys on landed-to-main + CI green **and** all children closed.
+finalize keys on landed-to-main + CI green **and**, when the issue has children,
+all children closed. Most issues have no children; for them the gate is just
+landed + green.
 
-This makes the tree self-enforcing: an agent that discovers a true dependency
-mid-flight is extending *its own* finalize gate, and cannot close itself while
-pretending the dependency does not exist. **Worked example (from Hydra):**
-`release_508_hydra_0_17` cannot finalize Hydra 0.17 until its release-blocking
-children close — the plan-doc's "release-blocking vs. deferrable" triage is
-precisely this rule in action, with deferrable children re-parented to the next
-release rather than blocking the current one.
+This makes a decomposition self-enforcing: an agent that discovers a true
+dependency mid-flight is extending *its own* finalize gate, and cannot close
+itself while pretending the dependency does not exist. **Worked example.**
+Release triage is milestone work, not tree work: release-blocking issues keep
+milestone `1.2`, deferrable ones move to milestone `1.3`. Separately, if #120 was
+decomposed into #121–#124, #120 cannot finalize until all four close; deferring
+#124 to `1.3` means #120 waits for it too, unless the user drops #124's parent
+link because the decomposition no longer holds.
 
 ## Staging agents
 
@@ -623,26 +619,28 @@ This makes the fetch-merge-before-push protocol and cross-writer coordination
 load-bearing, not optional (see
 [Cross-machine staging coordination](#cross-machine-staging-coordination)).
 
-A staging agent owns two halves:
+A staging agent owns three things:
 
 1. **Promotion** — the pull → sync → test → bootstrap → push → monitor-CI loop.
    Documented in full in [`branch-flow.md § Staging workflow`](branch-flow.md#staging-workflow).
-2. **Top-level non-issue duties** — everything not associated with a particular
+2. **Coordination** — the coordinator responsibility for every issue agent it
+   spawns ([`coordinator-workflow.md`](coordinator-workflow.md)).
+3. **Top-level non-issue duties** — everything not associated with a particular
    GitHub issue:
-   - **Orphan-issue scan.** Find non-`release_*` issues with no parent and
-     prompt the user to assign one. (Draft-and-show — never re-parent without
-     approval.)
+   - **Unhomed-issue scan.** Find open non-`release_*` issues with neither a
+     milestone nor a parent and prompt the user to assign a milestone (or a
+     parent). (Draft-and-show — never assign either without approval.)
    - **Cross-machine merge-queue coordination** (see below).
-   - **Periodic fleet reconciliation.** Orphan-agent and orphan-issue sweeps
-     run per machine; results are merged across machines. A single staging
-     agent sees only its own worktrees, so reconciliation is inherently
+   - **Periodic fleet reconciliation.** Left-behind-agent and unhomed-issue
+     sweeps run per machine; results are merged across machines. A single
+     staging agent sees only its own worktrees, so reconciliation is inherently
      cross-machine. Pitfall: a worktree showing "merged + 0 commits ahead" can
      be an *active* agent with uncommitted WIP — only the owning machine knows,
      so **never finalize another machine's agent.**
 
-Staging is **not** an issue coordinator. Issue-work goes to the issue-tree
-hierarchy; top-level non-issue work stays with staging. This separation is the
-point of the [two-homes partition](#two-homes-for-all-work).
+Staging coordinates issue agents but does not implement issues itself: issue
+work goes to issue agents; top-level non-issue work stays with staging. This
+separation is the point of the [two-homes partition](#two-homes-for-all-work).
 
 ## Cross-machine staging coordination
 
@@ -684,10 +682,10 @@ Design against "found out by accident."
    helps by reproducing/verifying (the multi-layer cross-check is valuable) but
    only one dispatches the fix.
 5. **Reconciliation is cross-machine.** Each staging agent reports its fleet's
-   disposition; a designated one (or the release coordinator) collates so
-   nothing on any machine is left behind, keyed on a **tree-consistency rule** —
-   every active branch maps to exactly one issue and one owner, and the GitHub
-   parent tree is made to match. See the cooperative reconciliation flow in
+   disposition; a designated one collates so nothing on any machine is left
+   behind, keyed on a **consistency rule** — every active branch maps to exactly
+   one issue and one owner, and every open issue has a milestone (or a parent).
+   See the cooperative reconciliation flow in
    [`coordinator-workflow.md`](coordinator-workflow.md).
 
 ## Operational realities a cold agent lacks

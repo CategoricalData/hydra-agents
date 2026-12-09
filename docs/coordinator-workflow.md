@@ -1,27 +1,30 @@
 # Coordinator workflow
 
-A coordinating agent spawns child agents, reviews their work, shepherds it
-through the staging cycle to `main`, and finalizes each child once its
+A coordinating agent spawns issue agents, reviews their work, shepherds it
+through the staging cycle to `main`, and finalizes each agent once its
 change is fully landed. This is the coordinator-side companion to
 [`agent-handoff.md`](agent-handoff.md) (the *assigned agent's* view of
 the same lifecycle) and [`branch-flow.md`](branch-flow.md) (the promotion
 ladder a change travels: feature → staging → main).
 
-"Coordinator" is a *responsibility an issue agent takes on*, not a separate
-kind of agent: every issue agent whose issue has actively-worked children, by
-that fact, manages those children in addition to its own issue. For the full
-model — the agent/issue-tree correspondence, the two agent kinds (issue vs.
-staging), the two homes for all work, the new-issue proposal lifecycle,
-role-scoped context, model-selection, and cross-machine staging coordination —
-see [`agent-hierarchy.md`](agent-hierarchy.md). This doc is the mechanics an
-issue agent uses to run its children's lifecycle.
+"Coordinator" is a *responsibility*, not a separate kind of agent: all
+coordination is done by a single coordinator, normally the machine's staging
+agent. An issue agent's coordinator is whoever spawned it (the `COORDINATOR=`
+value); issue agents never coordinate other issue agents, even when their issue
+has sub-issues. For the full model — the two agent kinds (issue vs. staging),
+the two homes for all work, milestones and optional parent links, the new-issue
+proposal lifecycle, role-scoped context, model-selection, and cross-machine
+staging coordination — see [`agent-hierarchy.md`](agent-hierarchy.md). This doc
+is the mechanics the coordinator uses to run each issue agent's lifecycle.
 
 ## Spawning an agent
 
 Spawn via
-`COORDINATOR=<coord-worktree> PARENT=<parent-issue> bin/spawn-issue-worktree.sh <issue-number> <slug>`.
-(`PARENT` is required for every non-release type — the script hard-errors without
-it; omit it only for `TYPE=release` roots.)
+`COORDINATOR=<coord-worktree> bin/spawn-issue-worktree.sh <issue-number> <slug>`.
+`PARENT=<issue>` is optional for every type: pass it when the issue is part of a
+larger issue's decomposition, and the briefing records it for context.
+`MILESTONE=<name>` is optional too; without it the script reads the issue's
+milestone with `gh` and records it when one is set.
 The `COORDINATOR` env var is required and names the worktree the new agent
 addresses for ready-to-stage handoffs and coordination questions; it varies
 per machine and per epoch (the coordinator role shifts as sessions come and
@@ -44,14 +47,15 @@ sibling-collision / moving-`main` notes relevant to the current fleet.
 
 The **per-role model policy is authoritative in
 [`agent-hierarchy.md § Model selection`](agent-hierarchy.md#model-selection-by-agent-role)**
-— release/high-stakes coordinators run the most capable tier, staging runs a
-strong/balanced tier, simple issue agents run the plan-then-execute tier, and an
-issue agent that takes on children may be escalated. Consult that table when
+— release agents and high-stakes issue agents run the most capable tier, the
+staging agent (the coordinator) a strong/balanced tier, simple issue agents the
+plan-then-execute tier, and an agent whose own work proves harder than expected
+may be re-tiered. Consult that table when
 choosing; don't duplicate the policy here.
 
 Mechanically: `claude-remote` takes `-m <model>` / `--model <model>` and
 defaults to `opus`; `spawn-issue-worktree.sh`'s `SPAWN_MODEL` (default
-`opusplan`) is how the spawning parent applies the policy. Override at spawn,
+`opusplan`) is how the coordinator applies the policy. Override at spawn,
 e.g. `SPAWN_MODEL=opus bin/spawn-issue-worktree.sh …` for an architecture-level
 issue. Manual spawns follow the same table:
 `claude-remote <type>_NNN_slug -m <model>`. (Model names are the current Claude
@@ -69,8 +73,8 @@ Spawning is step 1 of a lifecycle the coordinator owns end to end.
    *solves* its hard design calls and brings worked solutions (with reasoning
    and rejected alternatives) for review — never a blank "which way?" — while
    still surfacing the calls that genuinely benefit from the smarter look, and
-   respecting the parent's context budget. See
-   [capability-tiered mentoring](agent-hierarchy.md#capability-tiered-mentoring-across-a-parentchild-model-gap).
+   respecting the coordinator's context budget. See
+   [capability-tiered mentoring](agent-hierarchy.md#capability-tiered-mentoring-across-a-coordinatoragent-model-gap).
 3. **Rebase + squash + verify** — on the coordinator's signal the agent
    rebases onto the current `main` tip (`git fetch` first; `main` moves
    without notice), squashes to clean topic commits (no `WIP:` prefix; the
@@ -85,7 +89,7 @@ Spawning is step 1 of a lifecycle the coordinator owns end to end.
    via a `Resolves #` commit*, ask the agent to `/save` its branch plan, then
    **terminate the agent's process** so it stops consuming context and
    polling while it waits on the staging cycle (which the coordinator, not the
-   child agent, drives). Terminating the process is a distinct, earlier act
+   issue agent, drives). Terminating the process is a distinct, earlier act
    from *finalizing the worktree* (step 6): **terminate the process here;
    never touch the worktree, tmux session, issue, or branch — those persist**
    so the agent can be restarted in place if staging surfaces a bug (step 5).
@@ -101,7 +105,8 @@ Spawning is step 1 of a lifecycle the coordinator owns end to end.
    terminating the process (step 4, which typically already happened). This is
    what waits for the appropriate time: once the staging cycle completes, the
    change lands on `main`, **the resolving commit is covered by a green CI
-   run**, **and every child issue is closed**. Three gates, all required:
+   run**, **and, if the issue has children, every child issue is closed**. The
+   gates:
    - **Landed + green.** Not merely "pushed" — a push with red CI is not
      finalized. Key the CI check on the workflow *named* CI, not "the latest
      run": a fast auxiliary workflow can show green while CI still runs, and
@@ -120,11 +125,12 @@ Spawning is step 1 of a lifecycle the coordinator owns end to end.
        `conclusion == success`. A change that landed *after* the latest green run
        is simply not-yet-covered — the next green `main` run covers it (it's an
        ancestor of `main`); do not read "not-yet-covered" as "failed."
-   - **All children closed.** The parent/child link is a blocking dependency
+   - **All children closed (only if the issue has children).** A parent/child
+     link is a blocking dependency
      (see [`agent-hierarchy.md`](agent-hierarchy.md#finalizing-a-parent-waits-for-its-children)):
-     a parent issue cannot finalize while any child issue is open. An agent that
-     took on children mid-flight extended its own finalize gate by exactly that
-     much.
+     a parent issue cannot finalize while any child issue is open. An issue
+     that gained children mid-flight extended its own finalize gate by exactly
+     that much. Most issues have no children, and this gate does not apply.
 
    Then: `/save` the branch plan again if it changed since the pause (restart
    the process briefly if it was already terminated in step 4 and the plan
@@ -208,15 +214,16 @@ the classic left-behind-finalize case → finalize it. But two traps:
   before concluding a merged/0-ahead worktree is finished — a recently-active
   one is working, not done.
 - **Only finalize agents you own.** A coordinator must not finalize another
-  coordinator's agents, intentionally-parked worktrees, or release/detached
+  coordinator's agents (another machine's staging, or a session that spawned
+  its own), intentionally-parked worktrees, or release/detached
   worktrees.
 
 ### Cross-coordinator reconciliation
 
-When more than one coordinator (or a coordinator + the staging agent) owns
-child agents, a one-sided sweep can't guarantee zero orphans — you can't
-finalize what you don't own, and you can misread another owner's active agent
-as an orphan. So reconcile *cooperatively*:
+When more than one coordinator owns agents (staging agents on several
+machines, or a non-staging session that spawned agents of its own), a one-sided
+sweep can't guarantee zero orphans — you can't finalize what you don't own, and
+you can misread another owner's active agent as an orphan. So reconcile *cooperatively*:
 
 1. **Build the authoritative table** from the sweep above across ALL
    worktrees (merged? live? commits-ahead?), tagged by your best guess of
@@ -243,7 +250,7 @@ done; a "leftover"-looking worktree may be a load-bearing review artifact).
 
 ## Why the coordinator holds the human-gated actions
 
-Child agents never push to `main`, never create/close/comment on GitHub
+Issue agents never push to `main`, never create/close/comment on GitHub
 issues, and never merge — those stay with the coordinator (and, for the actual
 push to `origin/main`, the designated staging agent; see
 [`branch-flow.md`](branch-flow.md)). Concentrating the human-in-the-loop
@@ -265,17 +272,20 @@ immediately — never forwarded to the human. The genuine exception is a design 
 code cannot resolve (two incompatible valid approaches, a real API/behavior change a human
 must choose); there, propose a recommended path and keep moving unless truly blocked.
 
-## Filing issues: mandatory parent, always user-gated
+## Filing issues: milestone on filing, always user-gated
 
-When any agent (child or coordinator) needs to file a new GitHub issue:
+When any agent (issue agent or coordinator) needs to file a new GitHub issue:
 
-- **Every issue must declare a parent, except `release_*` roots.** The parent
-  is a required field of the draft, alongside title and body. Answer "which
-  issue is this a child of?" *before* showing the draft. See
-  [`agent-hierarchy.md`](agent-hierarchy.md#mandatory-parent-the-enforceable-rule).
+- **Every issue should get a milestone for its target release when filed**, or
+  be flagged for the user to assign one. The proposed milestone is a field of
+  the draft, alongside title and body. **Add a parent link only for genuine
+  decomposition or dependency** — when the
+  [dependency test](agent-hierarchy.md#the-dependency-test) says the new issue
+  blocks an existing one, or it is an increment of a larger issue. See
+  [`agent-hierarchy.md`](agent-hierarchy.md#milestones-and-parent-links-the-filing-rule).
 - **Draft-and-show is the terminal step.** Prepare the full text including the
-  parent link, surface it through the coordinator chain to the user, and file
-  only on explicit approval — per the issue-filing rule in the project's harness
-  guide. Never file, close, comment, label, or re-parent on your own initiative.
-  Make "show the draft" the last step of the drafting task, not one that can be
-  skipped when intent seems clear.
+  milestone and any parent link, surface it through the coordinator to the user,
+  and file only on explicit approval — per the issue-filing rule in the
+  project's harness guide. Never file, close, comment, label, set a milestone,
+  or re-parent on your own initiative. Make "show the draft" the last step of
+  the drafting task, not one that can be skipped when intent seems clear.

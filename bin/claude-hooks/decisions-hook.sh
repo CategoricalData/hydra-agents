@@ -5,12 +5,12 @@
 # See agents/docs/agent-hierarchy.md § "Design decisions: a distinct channel".
 # A decision is a file the asking agent drafts into
 #   claude-hydra-messages/decisions/pending/<id>.md
-# with a `blocking: yes|no` line. It bubbles UP the coordinator chain like a
-# proposal: each coordinator answers what is within its authority (moving the
+# with a `blocking: yes|no` line. It goes UP to the agent's coordinator like a
+# proposal: the coordinator answers what is within its authority (moving the
 # file to answered/ and routing the answer DOWN to the asker), and forwards
-# only genuinely user-level questions further up. Only the top coordinator's
+# only genuinely user-level questions to the user. Only the coordinator's
 # pending/ accumulates user-level decisions — and only there does this banner
-# fire. A non-top agent moves its copy to decisions/forwarded/ on sending up,
+# fire. An issue agent moves its copy to decisions/forwarded/ on sending it,
 # so its own pending/ stays empty and this hook stays silent there.
 #
 # UNLIKE proposals, a decision is often BLOCKING live work: the banner sorts

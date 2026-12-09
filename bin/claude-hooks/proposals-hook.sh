@@ -16,11 +16,12 @@
 # out-of-band attention-marker is written by the coordinator, not here).
 #
 # WHOSE pending/ nags: only the worktree that holds the disposition point (the
-# top coordinator) has proposals in pending/. A leaf/non-top agent moves its copy
-# to proposals/forwarded/ the instant it sends the proposal UP the chain (see
-# spawn-issue-worktree.sh and agent-hierarchy.md), so its own pending/ stays
-# empty and this hook stays silent there. That resolves the M2 contradiction: a
-# leaf never nags for a proposal it does not own the disposition of.
+# coordinator) has proposals in pending/. An issue agent moves its copy to
+# proposals/forwarded/ the instant it sends the proposal UP to its coordinator
+# (see spawn-issue-worktree.sh and agent-hierarchy.md), so its own pending/
+# stays empty and this hook stays silent there. That resolves the M2
+# contradiction: an issue agent never nags for a proposal it does not own the
+# disposition of.
 #
 # Portability: avoids GNU-only `find -printf` and `stat -c` so the hook also runs
 # on the macOS/BSD laptop in the fleet (where those flags differ and the hook
