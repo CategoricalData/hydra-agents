@@ -23,7 +23,8 @@ genuinely Claude-Code-specific mechanisms are labelled where they appear.
   coordinator (normally staging) uses to run each issue agent: spawn → review →
   rebase/squash/verify →
   pause → (reopen) → finalize, plus context-hygiene resets, fleet reconciliation
-  (including cooperative cross-coordinator reconciliation), and the green-by-
+  (including cooperative cross-coordinator reconciliation), the release-boundary review of
+  issues and worktrees, and the green-by-
   ancestry finalize check.
 - **[agent-handoff.md](agent-handoff.md)** — the same lifecycle from the *assigned
   agent's* side: your assignment, the plan-doc as cold-resume brief, communicating

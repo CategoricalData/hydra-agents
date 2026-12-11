@@ -248,6 +248,34 @@ Expect to correct each other: the owner of an agent always knows its true
 state better than another coordinator's scan (0-ahead misreads active WIP as
 done; a "leftover"-looking worktree may be a load-bearing review artifact).
 
+## Release-boundary review (after every release)
+
+A release is the natural point to re-plan the whole fleet. During a cycle, agents get paused to free memory or
+lanes, issues get filed for later milestones, and worktrees for work that slipped keep sitting there. None of that
+fixes itself when the release ships. So, right after each release is published, the coordinator runs one review of
+open issues and existing worktrees together, and decides for each what happens in the coming cycle.
+
+1. **Open issues.** List the open issues in the next cycle's milestone (and any without a milestone). For each, is
+   there an agent? If it should start now and has none, propose a spawn (filing and spawning stay user-gated where the
+   project requires it; see below).
+2. **Existing worktrees.** For every worktree, take the sweep's table (merged? live session? commits ahead?), plus
+   the issue's state and milestone, and sort each into one of:
+   - **Finalize:** the work is on main and the issue is resolved.
+   - **Reactivate:** a paused session whose issue belongs to the new cycle. Resume it from its transcript, and
+     tell it what changed during the release (rebase, new APIs, renamed modules).
+   - **Keep active:** already working on new-cycle work.
+   - **Pause:** idle, or its issue moved to a later milestone. Record it in the coordinator's paused list, so the
+     next release-boundary review finds it again.
+3. **Sequence the reactivations.** Work that was deliberately held until the release (a breaking change, a long
+   bootstrap, a migration) usually goes first, because it was waiting on exactly this point and often needs a build
+   lane for a long stretch.
+4. **Report** one table to the user: spawned, reactivated, kept, paused (with reasons), finalized. The user then
+   corrects priorities before the cycle's first batch.
+
+Keep the paused list as a durable record (a file in the coordinator's working area and a line in its plan), since a
+paused session is easy to forget once its worktree stops changing. The review is what keeps "paused" from
+silently becoming "abandoned".
+
 ## Why the coordinator holds the human-gated actions
 
 Issue agents never push to `main`, never create/close/comment on GitHub
