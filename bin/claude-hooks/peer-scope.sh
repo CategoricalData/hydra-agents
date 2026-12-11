@@ -3,6 +3,7 @@
 # and discovery by project (docs/cross-worktree-messages.md § Project isolation).
 #
 #   SendMessage to one of this project's own sessions  -> allow (no prompt)
+#   SendMessage to another machine's staging peer      -> allow when open; ask when guarded
 #   SendMessage to any other recipient                 -> ask the human
 #   ListAgents (lists every session on the account)    -> ask (listAgents: "ask",
 #                                                         the default) or deny
@@ -73,8 +74,17 @@ if [ "$to" = "main" ]; then
     decide allow "main is this session's own main thread."
 fi
 
+# stagingPeers says whom staging may message across machines; it exempts nothing from approval.
+# From a guarded worktree (private repo or sensitive machine), a send to another machine's staging
+# asks (docs/cross-worktree-messages.md § What must hold, points 1 and 3). This machine's own
+# staging session is local, so it never asks.
+own_staging="$(ha_session_name_for staging 2>/dev/null || true)"
 for peer in ${HA_STAGING_PEERS:-}; do
-    [ "$to" = "$peer" ] && decide allow "$to is one of this project's staging peers."
+    [ "$to" = "$peer" ] || continue
+    if [ "${HA_GUARDED:-true}" = true ] && [ "$to" != "$own_staging" ]; then
+        decide ask "$to is a staging peer on another machine, and this worktree is guarded (private repo or sensitive machine): the send needs the human's approval."
+    fi
+    decide allow "$to is one of this project's staging peers."
 done
 
 # A reply addressed to a local session's socket (the `from` attribute of an incoming message,

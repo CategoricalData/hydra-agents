@@ -50,7 +50,10 @@ expect "socket of a dead pid"                    ask   "$(run SendMessage "uds:/
 expect "macOS socket of a session in a worktree" allow "$(run SendMessage "uds:/tmp/cc-socks/$inpid.sock")"
 expect "macOS socket of a process outside"       ask   "$(run SendMessage "uds:/tmp/cc-socks/$outpid.sock")"
 kill $inpid $outpid 2>/dev/null
-expect "listed staging peer"                    allow "$(run SendMessage proj-staging-otherhost)"
+expect "staging peer, private repo asks"        ask   "$(run SendMessage proj-staging-otherhost)"
+expect "own staging in roster, private repo"     allow "$(run SendMessage "proj-staging-$host" ".stagingPeers += [\"proj-staging-$host\"]")"
+expect "staging peer, public repo, open machine" allow "$(HYDRA_AGENTS_MACHINE_SENSITIVITY=open run SendMessage proj-staging-otherhost '.visibility = "public"')"
+expect "staging peer, public repo, sensitive"    ask   "$(HYDRA_AGENTS_MACHINE_SENSITIVITY=sensitive run SendMessage proj-staging-otherhost)"
 expect "in-session subagent id"                 allow "$(run SendMessage a0123456789abcdef)"
 expect "subagent to its own main thread"         allow "$(run SendMessage main)"
 expect "another project's session asks"         ask   "$(run SendMessage other-staging-"$host")"
