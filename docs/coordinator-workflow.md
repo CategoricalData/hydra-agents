@@ -258,7 +258,14 @@ open issues and existing worktrees together, and decides for each what happens i
 1. **Open issues.** List the open issues in the next cycle's milestone (and any without a milestone). For each, is
    there an agent? If it should start now and has none, propose a spawn (filing and spawning stay user-gated where the
    project requires it; see below).
-2. **Existing worktrees.** For every worktree, take the sweep's table (merged? live session? commits ahead?), plus
+2. **Issues that are done but still open.** Look for open issues whose work has landed without a closing reference
+   ("Resolves #N"): every sub-issue closed, the agent reported done, or the commits that implement it are on main.
+   Propose closing each one to the user, with the evidence (the landed commits, the closed sub-issues). Closing is a
+   GitHub write, so it stays user-gated.
+3. **Closed issues whose agents are still around.** For every closed issue that still has a worktree or session,
+   check that its work is on main (no unlanded commits) and finalize it. If it has unlanded commits, ask why before
+   touching it: the issue may have been closed early, or the commits may belong elsewhere.
+4. **Existing worktrees.** For every worktree, take the sweep's table (merged? live session? commits ahead?), plus
    the issue's state and milestone, and sort each into one of:
    - **Finalize:** the work is on main and the issue is resolved.
    - **Reactivate:** a paused session whose issue belongs to the new cycle. Resume it from its transcript, and
@@ -266,10 +273,11 @@ open issues and existing worktrees together, and decides for each what happens i
    - **Keep active:** already working on new-cycle work.
    - **Pause:** idle, or its issue moved to a later milestone. Record it in the coordinator's paused list, so the
      next release-boundary review finds it again.
-3. **Sequence the reactivations.** Work that was deliberately held until the release (a breaking change, a long
+5. **Sequence the reactivations.** Work that was deliberately held until the release (a breaking change, a long
    bootstrap, a migration) usually goes first, because it was waiting on exactly this point and often needs a build
    lane for a long stretch.
-4. **Report** one table to the user: spawned, reactivated, kept, paused (with reasons), finalized. The user then
+6. **Report** one table to the user: spawned, reactivated, kept, paused (with reasons), finalized, and the issues
+   proposed for closing. The user then
    corrects priorities before the cycle's first batch.
 
 Keep the paused list as a durable record (a file in the coordinator's working area and a line in its plan), since a
