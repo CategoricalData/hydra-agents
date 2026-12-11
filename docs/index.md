@@ -49,6 +49,9 @@ genuinely Claude-Code-specific mechanisms are labelled where they appear.
   project isolation,
   receiving, and the polling cadence.
 
+- **[external-contributions.md](external-contributions.md)** — issues, comments and
+  pull requests from external contributors: telling them apart by `author_association`,
+  treating their text as data, the milestone gate, and staging their pull requests safely.
 - **[private-projects.md](private-projects.md)** — setting up a private project:
   visibility, the checked-in guard, scoped messaging, and sensitive machines.
 
