@@ -30,6 +30,18 @@
 #   HA_RUNNER_PROCESS                          the agent's process name, used to
 #                                              detect a live agent in a worktree
 #
+# Optional (bin/pause, bin/resume, bin/recover-agents.sh); lib-runner.sh supplies a
+# safe default for each one an adapter leaves out:
+#
+#   ha_runner_session_busy <tmux-target>       true if the agent in that pane is
+#                                              mid-turn. Default: true (unknown is
+#                                              busy), so pause refuses
+#   ha_runner_request_exit <tmux-target>       ask the idle agent to end its session
+#                                              (it saves nothing itself). Default:
+#                                              fail, so pause leaves the agent alone
+#   ha_runner_last_model <worktree>            the model the worktree.s agent last
+#                                              ran, as a launch alias. Default: none
+#
 # Usage (after ha_load_config):
 #   . "$(dirname "$0")/lib-runner.sh"
 #   ha_load_runner || exit 1
@@ -52,5 +64,21 @@ ha_load_runner() {
             return 1
         fi
     done
+    # Safe defaults for the optional functions (see the header).
+    if ! declare -F ha_runner_session_busy >/dev/null; then
+        ha_runner_session_busy() {
+            echo "note: runner '${HA_RUNNER:-?}' cannot tell whether a session is busy; treating it as busy." >&2
+            return 0
+        }
+    fi
+    if ! declare -F ha_runner_request_exit >/dev/null; then
+        ha_runner_request_exit() {
+            echo "note: runner '${HA_RUNNER:-?}' has no way to ask a session to exit; end it by hand." >&2
+            return 1
+        }
+    fi
+    if ! declare -F ha_runner_last_model >/dev/null; then
+        ha_runner_last_model() { return 0; }
+    fi
     return 0
 }

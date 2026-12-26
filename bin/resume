@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# resume — restart the agent of an existing worktree, e.g. one bin/pause ended.
+#
+# Usage: resume <worktree> [--model M] [--prompt TEXT | --no-prompt]
+#
+# <worktree> is a worktree folder name (resolved in the worktrees directory, the
+# parent of this worktree; HA_WORKTREES_DIR overrides) or a path. The session uses
+# the same start path as bin/recover-agents.sh (bin/lib-session.sh): the runner
+# adapter writes the worktree's isolation settings, the tmux session keeps its
+# computed name (so the agent keeps its messaging address; a session kept by
+# bin/pause is reused), and the agent resumes its prior conversation.
+#
+# Refuses if an agent is already running in the worktree. The model is --model,
+# else the one the agent last ran (the runner adapter's ha_runner_last_model), else
+# the config's spawn model. The default prompt asks the agent to run its startup
+# procedure, read its inbox, and re-check what it was waiting for (its waits in the
+# registry, bin/waits, are quoted); --prompt replaces it, --no-prompt sends none.
+# The worktree's waits are marked live; remove a satisfied one with `waits remove`.
+# Typically run when `waits check` reports the worktree SATISFIED
+# (docs/coordinator-workflow.md § Pausing and resuming waiting agents).
+
+set -u
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+. "$HERE/lib-config.sh"
+ha_load_config || exit 2
+. "$HERE/lib-runner.sh"
+ha_load_runner || exit 2
+ha_runner_check_version
+. "$HERE/lib-session.sh"
+
+usage() { echo "usage: resume <worktree> [--model M] [--prompt TEXT | --no-prompt]" >&2; exit 2; }
+target="" model="" prompt="" prompt_set=0
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --model) model="${2:-}"; shift 2 ;;
+        --prompt) prompt="${2:-}"; prompt_set=1; shift 2 ;;
+        --no-prompt) prompt=""; prompt_set=1; shift ;;
+        -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -*) echo "resume: unknown option $1" >&2; usage ;;
+        *) [ -z "$target" ] || usage; target="$1"; shift ;;
+    esac
+done
+[ -n "$target" ] || usage
+
+case "$target" in
+    */*) wt_path="$target" ;;
+    *)   wt_path="${HA_WORKTREES_DIR:-$(dirname "$HA_PROJECT_ROOT")}/$target" ;;
+esac
+[ -e "$wt_path/.git" ] || { echo "resume: $wt_path is not a worktree" >&2; exit 2; }
+wt_path="$(cd "$wt_path" && pwd)"
+wt="$(basename "$wt_path")"
+
+pids="$(ha_agent_pids_in "$wt_path")"
+if [ -n "$pids" ]; then
+    echo "resume: ${HA_RUNNER_PROCESS:-agent} already running in $wt (pid ${pids% }); not starting another" >&2
+    exit 1
+fi
+
+# The registry lives with the coordinator: read it before switching to the
+# worktree's own config.
+waiting="$("$HERE/waits" list 2>/dev/null | awk -v w="$wt" '$1 == w { $1 = ""; $2 = ""; $3 = ""; sub(/^ +/, ""); print }' \
+    | paste -sd ';' - | sed 's/;/; /g')"
+
+CLAUDE_PROJECT_DIR="$wt_path" ha_load_config >/dev/null 2>&1 || true
+session="$(ha_session_name_for "$wt")"
+[ -n "$model" ] || model="$(ha_runner_last_model "$wt_path")"
+[ -n "$model" ] || model="${HA_SPAWN_MODEL:-opus}"
+title="$wt"; [ "${HA_OPAQUE_NAMES:-false}" = true ] && title="$session"
+
+if [ "$prompt_set" = 0 ]; then
+    prompt="You were paused and are now resumed."
+    [ -n "$waiting" ] && prompt="$prompt You were waiting on: $waiting."
+    prompt="$prompt Please complete the ${HA_AGENT_GUIDE:-agent guide} startup procedure, address any pending inbox messages, re-check what you were waiting for, and continue from your plan."
+fi
+
+rc=0; ha_start_session "$wt_path" "$session" "$model" "$title" "$prompt" || rc=$?
+case "$rc" in
+    0) ;;
+    3) echo "resume: could not write $wt's isolation settings; not started" >&2; exit 1 ;;
+    *) echo "resume: could not start $session" >&2; exit 1 ;;
+esac
+echo "$wt: resumed in tmux session $session ($model)"
+"$HERE/waits" state "$wt" live >/dev/null 2>&1 && echo "$wt: its waits are marked live"
+echo "Check the pane is working, not idling: tmux capture-pane -t =$session: -p | tail"
+exit 0

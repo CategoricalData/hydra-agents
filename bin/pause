@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# pause — end a waiting agent's session, keeping its worktree and tmux session.
+#
+# Usage: pause <session-or-worktree> [--force]
+#
+# A waiting agent costs memory while it does nothing. Pause it once it has told
+# you it saved its plan, committed its work and has no background job running
+# (docs/coordinator-workflow.md § Pausing and resuming waiting agents); bin/resume
+# restarts it in place when its trigger fires.
+#
+# <session-or-worktree> is a tmux session name, or a worktree (branch) name whose
+# session name is computed (ha_session_name_for). The runner adapter decides
+# whether the session is busy and how to ask it to exit (bin/runners/<runner>.sh);
+# a runner that can't tell is treated as busy. Refuses when:
+#   - the session is busy (mid-turn): exit 1;
+#   - the worktree has uncommitted changes to tracked files (--force overrides): exit 1.
+# Then asks the agent to exit and waits up to PAUSE_EXIT_TIMEOUT seconds (default 30)
+# for its process to end; if it is still running, it is left alone (exit 2). The
+# tmux session and the worktree are kept. If the worktree has waits in the registry
+# (bin/waits), they are marked paused. Exit 0: paused, or no agent was running.
+
+set -u
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+. "$HERE/lib-config.sh"
+ha_load_config || exit 2
+. "$HERE/lib-runner.sh"
+ha_load_runner || exit 2
+. "$HERE/lib-session.sh"
+
+target="" force=0
+for a in "$@"; do
+    case "$a" in
+        --force) force=1 ;;
+        -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -*) echo "pause: unknown option $a" >&2; exit 2 ;;
+        *) [ -z "$target" ] || { echo "usage: pause <session-or-worktree> [--force]" >&2; exit 2; }; target="$a" ;;
+    esac
+done
+[ -n "$target" ] || { echo "usage: pause <session-or-worktree> [--force]" >&2; exit 2; }
+
+session="$target"
+if ! tmux has-session -t "=$session" 2>/dev/null; then
+    session="$(ha_session_name_for "$target")"
+    tmux has-session -t "=$session" 2>/dev/null || { echo "pause: no tmux session $target (or $session)" >&2; exit 2; }
+fi
+t="=$session:"
+
+pane_pid="$(tmux list-panes -t "$t" -F '#{pane_pid}' | head -1)"
+pids="$(ha_agent_pids_under "$pane_pid")"
+if [ -z "$pids" ]; then
+    echo "$session: no ${HA_RUNNER_PROCESS:-agent} running in its pane; nothing to pause"
+    exit 0
+fi
+
+# The worktree is the agent's working directory (tmux's pane path as a fallback).
+wt="$(tmux display-message -p -t "$t" '#{pane_current_path}')"
+pid1="${pids%% *}"
+if [ -d /proc/self ]; then
+    wt="$(readlink "/proc/$pid1/cwd" 2>/dev/null || echo "$wt")"
+fi
+wt="$(git -C "$wt" rev-parse --show-toplevel 2>/dev/null || echo "$wt")"
+
+if ha_runner_session_busy "$t"; then
+    echo "$session: BUSY (mid-turn); not paused" >&2
+    exit 1
+fi
+if [ "$force" = 0 ] && [ -n "$(git -C "$wt" status --porcelain --untracked-files=no 2>/dev/null)" ]; then
+    echo "$session: $wt has uncommitted changes to tracked files; not paused (commit them, or --force)" >&2
+    exit 1
+fi
+
+ha_runner_request_exit "$t" || { echo "$session: could not ask the agent to exit; left alone" >&2; exit 2; }
+for _ in $(seq 1 "${PAUSE_EXIT_TIMEOUT:-30}"); do
+    alive=""
+    for p in $pids; do kill -0 "$p" 2>/dev/null && alive="$alive $p"; done
+    [ -z "$alive" ] && break
+    sleep 1
+done
+if [ -n "$alive" ]; then
+    echo "$session: ${HA_RUNNER_PROCESS:-agent}$alive still running after the exit request; left alone" >&2
+    exit 2
+fi
+
+left="$(pgrep -P "$pane_pid" 2>/dev/null | wc -l | tr -d " ")"
+note=""; [ "$left" != 0 ] && note=", $left other process(es) still in the pane"
+echo "$session: paused (agent exited; worktree and tmux session kept$note)"
+"$HERE/waits" state "$(basename "$wt")" paused >/dev/null 2>&1 && echo "$session: its waits are marked paused"
+exit 0

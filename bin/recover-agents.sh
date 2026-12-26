@@ -39,6 +39,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/lib-config.sh"
 . "$HERE/lib-runner.sh"
+. "$HERE/lib-session.sh"
 
 WORKTREES_DIR="${HA_WORKTREES_DIR:-${HOME}/projects/github/CategoricalData/hydra/worktrees}"
 TRANSCRIPTS_DIR="${HOME}/.claude/projects"
@@ -78,39 +79,9 @@ session_name_for() {
   ha_session_name_for "$wt_name"
 }
 
-# PIDs of the runner's agent processes (HA_RUNNER_PROCESS, e.g. `claude`) whose
-# working directory is $1. A live one means the
-# worktree's agent survived (or was relaunched by hand) under a session name this
-# script doesn't know: launching another would give two agents one worktree, and
-# two sessions one SendMessage name. Linux reads /proc; elsewhere lsof, if present.
-claude_pids_in() {
-  local dir pid
-  dir="$(cd "$1" && pwd -P)" || return 0
-  if [ -d /proc/self ]; then
-    for pid in $(pgrep -x "${HA_RUNNER_PROCESS:-claude}" 2>/dev/null); do
-      [ "$(readlink "/proc/$pid/cwd" 2>/dev/null)" = "$dir" ] && printf '%s ' "$pid"
-    done
-  elif command -v lsof >/dev/null 2>&1; then
-    for pid in $(pgrep -x "${HA_RUNNER_PROCESS:-claude}" 2>/dev/null); do
-      lsof -a -p "$pid" -d cwd -Fn 2>/dev/null | grep -qx "n$dir" && printf '%s ' "$pid"
-    done
-  fi
-  return 0
-}
-
 # Claude Code stores a worktree's transcripts under a directory named after its
 # path with '/', '_' and '.' replaced by '-'.
 transcript_dir_for() { printf '%s/%s' "$TRANSCRIPTS_DIR" "$(printf '%s' "$1" | sed 's#[/_.]#-#g')"; }
-
-# Model of the worktree's most recent transcript, as a claude-remote alias.
-model_from_transcript() {
-  local tdir f m
-  tdir="$(transcript_dir_for "$1")"
-  f="$(ls -t "$tdir"/*.jsonl 2>/dev/null | head -1)" || true
-  [ -n "$f" ] || return 0
-  m="$(grep -ohE '"model":"claude-[^"]+"' "$f" 2>/dev/null | tail -1)" || true
-  case "$m" in *opus*) echo opus ;; *sonnet*) echo sonnet ;; *haiku*) echo haiku ;; esac
-}
 
 # --- collect candidates: "<name> <model-or-empty>" ---
 candidates=()
@@ -147,36 +118,24 @@ for c in "${candidates[@]}"; do
   session="$(session_name_for "$wt_path" "$wt")"
   # `=` forces exact-name matching (tmux otherwise prefix-matches — hydra-agents#1).
   if tmux has-session -t "=$session" 2>/dev/null; then skipped+=("$session (already running)"); continue; fi
-  pids="$(claude_pids_in "$wt_path")"
+  pids="$(ha_agent_pids_in "$wt_path")"
   if [ -n "$pids" ]; then skipped+=("$session (${HA_RUNNER_PROCESS:-claude} already running in $wt: pid ${pids% }; retire it or rename its tmux session to $session)"); continue; fi
-  [ -z "$model" ] && model="$(model_from_transcript "$wt_path")"
+  [ -z "$model" ] && model="$(ha_runner_last_model "$wt_path")"
   [ -z "$model" ] && model="${default_model:-opus}"
   if [ "${#launched[@]}" -ge "$max" ]; then deferred+=("$wt $model"); continue; fi
 
   if [ "$dry_run" = 1 ]; then launched+=("$session ($model)"); continue; fi
   CLAUDE_PROJECT_DIR="$wt_path" ha_load_config >/dev/null 2>&1 || true
-  if ! ha_runner_prepare_worktree "$wt_path" "$(git -C "$wt_path" branch --show-current 2>/dev/null || echo "$wt")"; then
-    skipped+=("$session (could not write isolation settings; see the error above)"); continue
-  fi
-  launched+=("$session ($model)")
-  tmux new-session -d -s "$session" -c "$wt_path"
-  tmux set-window-option -t "=$session:" automatic-rename off 2>/dev/null || true
   # With opaque names, the window title is the opaque session name too.
   if [ "${HA_OPAQUE_NAMES:-false}" = true ]; then title="$session"; else title="$wt"; fi
-  tmux rename-window -t "=$session:" "$title" 2>/dev/null || true
-  # The runner adapter names the session after its tmux session, so the agent
-  # keeps its pre-crash messaging address, and resumes its prior conversation.
-  tmux send-keys -t "=$session:" "$(ha_runner_launch_cmd "$session" "$model" --resume)" Enter
-  if [ -n "$prompt" ]; then
-    sleep 10   # let the TUI come up; the first launch after a CLI update is slower
-    # Text and Enter separately, then an insurance Enter: the TUI's paste
-    # detection often swallows the first Enter, leaving the prompt unsent.
-    tmux send-keys -t "=$session:" "$prompt"; sleep 1
-    tmux send-keys -t "=$session:" Enter; sleep 2
-    tmux send-keys -t "=$session:" Enter
-  else
-    sleep 2
+  # The shared start path (lib-session.sh): isolation settings, tmux session, resume.
+  rc=0; ha_start_session "$wt_path" "$session" "$model" "$title" "$prompt" || rc=$?
+  if [ "$rc" -eq 3 ]; then
+    skipped+=("$session (could not write isolation settings; see the error above)"); continue
+  elif [ "$rc" -ne 0 ]; then
+    skipped+=("$session (could not start; see the error above)"); continue
   fi
+  launched+=("$session ($model)")
 done
 
 [ "$dry_run" = 1 ] && echo "(dry run — nothing launched)"

@@ -11,6 +11,9 @@
 #   ha_runner_launch_cmd <session> <model> [--resume]
 #                                            print the shell command that starts an agent
 #   HA_RUNNER_DOORBELLS                      the runner's doorbell backends, best first
+#   ha_runner_session_busy <tmux-target>     true if the agent is mid-turn (pause refuses)
+#   ha_runner_request_exit <tmux-target>     ask an idle agent to end its session
+#   ha_runner_last_model <worktree>          the model it last ran, for a restart
 #
 # Claude Code specifics implemented here:
 #
@@ -278,4 +281,36 @@ ha_runner_launch_cmd() {
         inbound=" --settings '{\"crossSessionInbound\":\"${HA_INBOUND:-accept}\"}'"
     fi
     printf 'claude-remote %s -m %s -n %s%s%s' "$session" "$model" "$session" "$inbound" "$resume"
+}
+
+# ha_runner_session_busy <tmux-target>: true while the agent is mid-turn, which the
+# Claude Code TUI shows as "esc to interrupt" in its footer (the last lines of the
+# visible pane).
+ha_runner_session_busy() {
+    tmux capture-pane -p -t "$1" 2>/dev/null | grep -v '^[[:space:]]*$' | tail -8 | grep -q 'esc to interrupt'
+}
+
+# ha_runner_request_exit <tmux-target>: end an idle session with /exit. Escape first
+# clears anything typed (or suggested) in the input line; text and Enter go
+# separately, because paste detection can swallow an Enter sent with the text.
+ha_runner_request_exit() {
+    tmux send-keys -t "$1" Escape || return 1
+    sleep 1
+    tmux send-keys -t "$1" '/exit' || return 1
+    sleep 1
+    tmux send-keys -t "$1" Enter
+}
+
+# ha_runner_last_model <worktree>: the model of the worktree's most recent transcript,
+# as a claude-remote alias (opus, sonnet, haiku), so a restart never silently changes
+# an agent's model (claude-remote's own default would). Claude Code keeps a
+# worktree's transcripts under ~/.claude/projects/, in a directory named after its
+# path with '/', '_' and '.' replaced by '-'.
+ha_runner_last_model() {
+    local tdir f m
+    tdir="$HOME/.claude/projects/$(printf '%s' "$1" | sed 's#[/_.]#-#g')"
+    f="$(ls -t "$tdir"/*.jsonl 2>/dev/null | head -1)" || true
+    [ -n "$f" ] || return 0
+    m="$(grep -ohE '"model":"claude-[^"]+"' "$f" 2>/dev/null | tail -1)" || true
+    case "$m" in *opus*) echo opus ;; *sonnet*) echo sonnet ;; *haiku*) echo haiku ;; esac
 }
