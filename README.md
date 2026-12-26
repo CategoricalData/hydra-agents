@@ -227,6 +227,13 @@ At the start of every session, before other work:
   others `For #<issue>`.
 - **Finalize by squashing** WIP commits into focused topic commits before merge
   (source changes first, generated files last).
+- **Never wait only for a ring when the condition can be checked.** When you stop to
+  wait (a branch landing, an issue closing, a decision, another agent, a build slot),
+  send your coordinator the trigger to register in the wait registry, and re-check the
+  condition on every wake. Coordination work that several agents depend on (a shared
+  validation run, a combined landing) is an explicit item in the coordinator's plan,
+  with an owner and a next step, never a shared assumption. See
+  [Waiting agents](docs/coordinator-workflow.md#waiting-agents).
 
 ### Shutdown
 
@@ -329,6 +336,9 @@ hydra-agents/
 │   ├── lib-doorbell.sh    ← pluggable doorbell backends (native messaging, tmux)
 │   ├── doorbell           ← ring a sibling's doorbell after delivering an inbox file
 │   ├── session-name       ← print a branch's session name; --resolve maps one back to its worktree
+│   ├── waits              ← the coordinator's wait registry and trigger evaluator (test-waits.sh)
+│   ├── pause, resume      ← end a waiting agent's session / restart it in its worktree
+│   ├── lib-session.sh     ← start a session in an existing worktree (resume, recovery)
 │   ├── lib-identity.sh    ← what a worktree may show outside its project (titles, markers)
 │   ├── project-guard      ← write/verify a private repo's checked-in isolation guard
 │   ├── claude-hooks/      ← Claude-Code-specific hooks + template-settings.json

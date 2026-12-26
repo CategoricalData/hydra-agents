@@ -22,7 +22,8 @@ genuinely Claude-Code-specific mechanisms are labelled where they appear.
 - **[coordinator-workflow.md](coordinator-workflow.md)** — the mechanics the
   coordinator (normally staging) uses to run each issue agent: spawn → review →
   rebase/squash/verify →
-  pause → (reopen) → finalize, plus context-hygiene resets, fleet reconciliation
+  pause → (reopen) → finalize, plus the wait registry and its evaluator, pausing and resuming waiting agents,
+  coordination items, context-hygiene resets, fleet reconciliation
   (including cooperative cross-coordinator reconciliation), the release-boundary review of
   issues and worktrees, and the green-by-
   ancestry finalize check.

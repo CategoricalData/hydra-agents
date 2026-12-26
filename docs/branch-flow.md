@@ -202,7 +202,9 @@ tick (every ~20–30 min, even when quiet), sweep:
    worktree — even if they have been silent. Ask a silent agent for its status
    (an agent another session coordinates: ask that coordinator, don't redirect
    the agent behind its back). Deliver stuck input (the tmux paste-quirk swallows trailing Enters),
-   answer anyone blocked on a staging decision, and nudge the stalled.
+   answer anyone blocked on a staging decision, and nudge the stalled. Run `bin/waits check` and act on every
+   `SATISFIED` and `STALE` line: a waiting agent whose trigger already holds is a stall nobody else will notice
+   ([the wait registry](coordinator-workflow.md#waiting-agents)).
 3. **Surface blockers to the user, promptly.** When a sweep turns up something
    that only the user can unblock — a user-gated GitHub write an agent is waiting
    on, a decision holding up the fleet, a design choice — **raise it immediately**,

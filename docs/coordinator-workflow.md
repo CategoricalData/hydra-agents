@@ -97,7 +97,8 @@ Spawning is step 1 of a lifecycle the coordinator owns end to end.
    and (b) the issue is `Resolves`-closed. Do this **only after the coordinator
    has pulled the agent's commits into the coordinating worktree** — never
    terminate a session whose only copy of the work is its own worktree state.
-   A paused agent is idle, not gone; its worktree is untouched until finalize.
+   A paused agent is idle, not gone; its worktree is untouched until finalize. `bin/pause` does this safely; see
+   [Pausing and resuming waiting agents](#pausing-and-resuming-waiting-agents).
 5. **Reopen if bugs surface** — if a defect appears (e.g. a red CI job
    traced to the change), start a **new** session for that agent and give
    it instructions. Then re-pause or finalize as appropriate.
@@ -141,6 +142,102 @@ Spawning is step 1 of a lifecycle the coordinator owns end to end.
    plan). Only now — after landed + green — may the worktree be removed. Do
    **not** finalize the worktree on a red or in-progress CI run, or with an
    open child — reopen (step 5) instead.
+
+## Waiting agents
+
+Agents stop to wait: for another branch to land, an issue to close, a decision, a build slot. A wait recorded only
+in the agent's own context relies on the coordinator remembering to ring it, and a missed ring is noticed by nobody:
+an idle session never wakes to re-check, and a stall sweep looks for errors and prompts, not for waits that are
+already over. So every wait is registered as a checkable trigger, evaluated on every check-in, and reviewed daily
+(the harness rule in the [README's session procedures](../README.md#during-the-session)).
+
+### The wait registry
+
+One file, owned by the coordinator, holds every wait. Agents never write outside their own worktree, so an agent
+that stops to wait sends its coordinator the wait (worktree, trigger, argument, note) in an ordinary inbox message,
+and the coordinator records it with `bin/waits add`. The file is `waitsFile` in `hydra-agents.json` (relative to
+the worktrees directory; default `<first standardizedBranches entry>/agent-waits.tsv`, i.e. in the coordinator's own
+worktree, where the project should gitignore it); `bin/waits path` prints it.
+
+The format: one tab-separated line per wait, `#` comment lines allowed:
+
+```
+worktree	since (UTC)	state	trigger	argument	note
+```
+
+- **worktree:** the waiting agent's worktree folder name.
+- **since:** when it started waiting, `YYYY-MM-DDTHH:MMZ` (`add` fills in now; `--since` sets it).
+- **state:** `live` (the session is running) or `paused` (ended by `bin/pause`; `pause` and `resume` keep it current).
+- **trigger** and **argument**, one of:
+
+  | Trigger | Argument | Holds when | Evaluated by |
+  |---|---|---|---|
+  | `on-main` | a commit, or a fixed-string `git log --grep` pattern | the commit is on `<mainRemote>/<mainBranch>` (default `origin/main`), or a commit there matches | `waits check` |
+  | `issue-closed` | an issue number | the issue is closed in `issueRepo` (through `gh`) | `waits check` |
+  | `decision` | the question's id | the human has answered it | the coordinator |
+  | `agent` | the other agent's worktree | that agent reports done | the coordinator |
+  | `slot` | which slot (optional) | a build slot is free | the coordinator |
+  | `manual` | what to judge | the coordinator judges it met | the coordinator |
+
+- **note:** free text: what to do when the trigger fires ("rebase, then one validation run").
+
+A worktree waiting on several things gets one line per wait; each is reported on its own. Use a distinctive
+`on-main` pattern (the commit's subject, or `Resolves #N`), or a commit hash once one exists.
+
+```sh
+bin/waits add task_42_parser on-main "Resolves #40" "rebase onto it, rerun the parser tests"
+bin/waits add --paused task_43_docs issue-closed 41
+bin/waits list
+bin/waits remove task_42_parser            # the agent was rung, or the wait is moot
+```
+
+### The evaluator in the check-in
+
+`bin/waits check` is the evaluator. Run it on every check-in tick
+([branch-flow.md § Proactive coordination](branch-flow.md#proactive-coordination--staging-drives-it-does-not-wait)).
+It fetches the main branch, evaluates `on-main` and `issue-closed` triggers, age-checks the rest, and prints one line
+per wait that needs attention:
+
+```
+SATISFIED  task_42_parser (paused, 3h): on origin/main: 1a2b3c4 Fix the lexer. Resolves #40 -- rebase onto it
+STALE      task_43_docs (live, 26h): decision docs-layout
+waits: 2 wait(s) need attention (9 registered)
+```
+
+- **SATISFIED:** the trigger holds now. Ring the agent (or `bin/resume` it, if paused) with what changed, then
+  `bin/waits remove` the line.
+- **STALE:** waiting longer than `waitStaleHours` (default 24), whatever the trigger. Check whether a `decision`,
+  `agent`, `slot` or `manual` trigger is in fact met, and whether the wait is still the right one.
+
+It is read-only: it changes nothing in the registry or any worktree (`--no-fetch` skips the fetch too). Acting on
+its report is the coordinator's job. Its self-test is `bin/test-waits.sh`.
+
+### Pausing and resuming waiting agents
+
+A waiting agent costs memory while it does nothing, so **pause any agent whose wait is expected to last hours**.
+First the agent confirms that it saved its plan, committed its work and has no background job running. Then
+`bin/pause <session-or-worktree>` ends its session through the runner adapter. It refuses a busy (mid-turn) session
+and a worktree with uncommitted changes to tracked files, never kills the agent, and keeps the worktree and the tmux
+session. When the trigger fires, `bin/resume <worktree>` restarts the session in place: same session name (so the
+same messaging address), the prior conversation resumed, the model it last ran, and a prompt that quotes its waits
+and asks it to re-check them. Both keep the registry's `state` column current. `resume` shares its start path with
+`bin/recover-agents.sh` (`bin/lib-session.sh`). This pause is the same act as lifecycle step 4 above: terminate the
+process, keep the worktree.
+
+### Coordination items
+
+Work that several agents depend on, such as a shared validation run or a combined landing of several branches, is
+never left as a shared assumption: nobody owns it, and every dependent agent waits for it forever. Record it in the
+coordinator's plan as an explicit item with an **owner** and a **next step** (and the waits that hang on it, as
+`manual` or `on-main` triggers naming it). An item with no owner is assigned one, or done by the coordinator, at the
+next check-in.
+
+### Daily review
+
+Once a day, review the registry and the coordination items together. For each wait: is the trigger still the
+right one, and is it met? Anything `STALE` gets a decision: ring, resume, re-register with a better trigger, or
+escalate. Should a `live` agent with a long wait be paused? For each coordination item: is the owner working on it,
+and is the next step current?
 
 ## Context hygiene (an ongoing duty, not a lifecycle step)
 

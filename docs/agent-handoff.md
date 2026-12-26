@@ -42,7 +42,11 @@ deep context for *your* issue, not the whole documentation surface.
    inbox (see [`cross-worktree-messages.md`](cross-worktree-messages.md) —
    copy, **verify**, then archive). Never end a turn waiting on the user;
    make a best-guess call, record it in the plan-doc, and keep working. Your
-   coordinator can redirect you if the guess was wrong.
+   coordinator can redirect you if the guess was wrong. When you must stop and
+   wait for something, tell your coordinator the trigger (worktree, trigger,
+   argument, note; see [the wait registry](coordinator-workflow.md#the-wait-registry)),
+   record it in your plan, and re-check it whenever you wake. For a wait of hours,
+   expect to be paused once you have saved your plan and committed your work.
 4. **Discovered work → proposal, not action.** Decide file-vs-fix-inline,
    propose a milestone, run the dependency test (a parent link only if the new
    issue blocks yours), and draft into `proposals/pending/` per
