@@ -31,5 +31,13 @@
   "_privateInbound_comment": "Optional, \"accept\" (default), \"hold\" or \"refuse\": how guarded sessions (private repo, or sensitive machine) treat inbound cross-session messages. The guard gates outgoing sends, so inbound is normally accepted; with Claude Code it is set at launch (--settings), the only scope where accept applies.",
   "privateInbound": "accept",
 
+  "_mainBranch_comment": "Optional. The remote and branch that carry the project's main line (defaults: origin, main). bin/waits evaluates on-main triggers against <mainRemote>/<mainBranch>, fetching it first.",
+  "mainRemote": "origin",
+  "mainBranch": "main",
+
+  "_waitsFile_comment": "Optional. The coordinator's wait registry (bin/waits; docs/coordinator-workflow.md § The wait registry), relative to the worktrees directory (the project root's parent) or absolute. Default: <first standardizedBranches entry>/agent-waits.tsv, i.e. in the coordinator's own worktree; gitignore it there. The env var HYDRA_AGENTS_WAITS_FILE overrides. waitStaleHours (default 24) is how long a wait may sit before bin/waits check reports it STALE.",
+  "waitsFile": "staging/agent-waits.tsv",
+  "waitStaleHours": 24,
+
   "_machineLocal_comment": "Machine-local settings go in hydra-agents.local.json beside this file (gitignored), never here: machineSensitivity (\"sensitive\" | \"open\"; default \"open\" where ~/.hydra-sandbox exists, else \"sensitive\"), sensitivePaths (extra ~-relative paths to keep agents out of), sandboxBash (\"true\" to turn on Claude Code's Bash sandbox there). Any optional field set in the local file overrides this one."
 }

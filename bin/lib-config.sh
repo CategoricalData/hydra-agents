@@ -53,6 +53,14 @@
 #   HA_DOORBELLS      doorbell backends to try, in order (doorbells; default: the
 #                     runner's own, then tmux; an explicit list is used exactly, and
 #                     "none" rings nothing), see bin/lib-doorbell.sh
+#   HA_MAIN_REMOTE    the remote that carries the main branch (mainRemote; default origin)
+#   HA_MAIN_BRANCH    the project's main branch (mainBranch; default main)
+#   HA_WAITS_FILE     absolute path to the coordinator's wait registry (bin/waits):
+#                     the env var HYDRA_AGENTS_WAITS_FILE, else waitsFile (relative to
+#                     the worktrees directory, the project root's parent), else
+#                     <first standardized branch>/agent-waits.tsv there
+#   HA_WAIT_STALE_HOURS  hours after which bin/waits check reports a wait STALE
+#                     (waitStaleHours; default 24)
 #
 # Also defines ha_session_name_for <branch>: the session name for a branch.
 
@@ -263,6 +271,33 @@ ha_load_config() {
     HA_RUNNER="$(_opt runner claude-code)"
     HA_DOORBELLS="$(_opt doorbells "")"
 
+    # Waits (bin/waits, docs/coordinator-workflow.md § The wait registry): on-main
+    # triggers are evaluated against <mainRemote>/<mainBranch>, and the registry is a
+    # file the coordinator owns, by default in its own worktree (the first
+    # standardized branch, normally staging).
+    HA_MAIN_REMOTE="$(_opt mainRemote origin)"
+    HA_MAIN_BRANCH="$(_opt mainBranch main)"
+    local _wf _first_std
+    if [ -n "${HYDRA_AGENTS_WAITS_FILE:-}" ]; then
+        _wf="$HYDRA_AGENTS_WAITS_FILE"
+    else
+        _first_std="$(printf "%s" "${HA_STANDARDIZED_BRANCHES:-staging}" | awk "{print \$1}")"
+        _first_std="${_first_std:-staging}"
+        _wf="$(_opt waitsFile "$_first_std/agent-waits.tsv")"
+    fi
+    case "$_wf" in
+        /*) HA_WAITS_FILE="$_wf" ;;
+        *)  HA_WAITS_FILE="$(dirname "$HA_PROJECT_ROOT")/${_wf#./}" ;;
+    esac
+    HA_WAIT_STALE_HOURS="$(_opt waitStaleHours "")"
+    # A JSON number counts too (the _opt reader takes strings only).
+    [ -n "$HA_WAIT_STALE_HOURS" ] || HA_WAIT_STALE_HOURS="$(jq -r '.waitStaleHours | numbers // empty' \
+        ${HA_LOCAL_CONFIG_FILE:+"$HA_LOCAL_CONFIG_FILE"} "$HA_CONFIG_FILE" 2>/dev/null | head -1)"
+    HA_WAIT_STALE_HOURS="${HA_WAIT_STALE_HOURS:-24}"
+    case "$HA_WAIT_STALE_HOURS" in
+        ''|*[!0-9]*) echo "error: waitStaleHours must be a whole number of hours (got \"$HA_WAIT_STALE_HOURS\")." >&2; return 5 ;;
+    esac
+
     # Resolve the hydra-agents checkout. HYDRA_AGENTS_DIR (env) overrides for a
     # nonstandard layout; otherwise agentsDir from the config, relative to the
     # project root. Both resolve to an absolute path.
@@ -282,7 +317,8 @@ ha_load_config() {
            HA_SESSION_PREFIX HA_STAGING_PEERS HA_LIST_AGENTS HA_OPAQUE_NAMES \
            HA_LOCAL_CONFIG_FILE HA_VISIBILITY HA_VISIBILITY_CACHE HA_SENSITIVITY \
            HA_PRIVATE HA_SENSITIVE HA_GUARDED HA_INBOUND HA_SENSITIVE_PATHS HA_SANDBOX_BASH \
-           HA_STANDARDIZED_BRANCHES HA_MACHINE HA_RUNNER HA_DOORBELLS
+           HA_STANDARDIZED_BRANCHES HA_MACHINE HA_RUNNER HA_DOORBELLS \
+           HA_MAIN_REMOTE HA_MAIN_BRANCH HA_WAITS_FILE HA_WAIT_STALE_HOURS
     unset -f _req _opt _optbool   # don't leak these generic helper names into the caller's shell
     return 0
 }
