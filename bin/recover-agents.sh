@@ -41,7 +41,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/lib-runner.sh"
 . "$HERE/lib-session.sh"
 
-WORKTREES_DIR="${HA_WORKTREES_DIR:-${HOME}/projects/github/CategoricalData/hydra/worktrees}"
+WORKTREES_DIR="${HA_WORKTREES_DIR:-}"
 TRANSCRIPTS_DIR="${HOME}/.claude/projects"
 
 roster="" live_within="" max=25 default_model="" prompt="" dry_run=0
@@ -62,6 +62,12 @@ done
 ha_load_config >/dev/null 2>&1 || true
 ha_load_runner || exit 1
 ha_runner_check_version   # warns (never fails), e.g. below Claude Code's messaging minimum
+
+# Default to the directory holding this project's worktrees (the parent of the project root), as resume does.
+if [ -z "$WORKTREES_DIR" ] && [ -n "${HA_PROJECT_ROOT:-}" ]; then WORKTREES_DIR="$(dirname "$HA_PROJECT_ROOT")"; fi
+if [ -z "$WORKTREES_DIR" ]; then
+  echo "error: set HA_WORKTREES_DIR, or run from inside a project worktree that has a hydra-agents.json" >&2; exit 2
+fi
 
 if [ ! -d "$WORKTREES_DIR" ]; then
   echo "error: $WORKTREES_DIR not found" >&2
