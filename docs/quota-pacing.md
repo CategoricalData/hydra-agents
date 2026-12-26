@@ -151,6 +151,39 @@ without leaving a mess:
 Anything that needs the user's approval is queued for when they're back, and the
 pace never touches shared state the user owns.
 
+### Audits: the standing use of surplus near the reset
+
+A project that treats audits as a standing practice (independent reviews that look for
+defects rather than build features) has a ready backlog that fits these rules exactly:
+each audit is read-only, splits into small units, and produces reviewable findings.
+So the last day or two before the weekly reset, when the surplus is usually largest,
+is the natural window for an audit round. Kinds that have proved productive:
+
+- **deep code reviews** of one area at a time, by a strong model;
+- **a dedicated security review**: input handling, file and process access, anything
+  that runs untrusted data, secrets and permissions. General reviews do catch security
+  issues incidentally, but a pass that looks for them catches more;
+- **spec-versus-code comparison**: what the code does that the specification doesn't
+  say, and where the two contradict;
+- **modeling the semantics in a proof assistant**, where the project has a formal core;
+- **differential testing**: the same inputs to every implementation of the same
+  behaviour, where any disagreement is a defect;
+- **round-trip and idempotence checks** over the project's own real inputs;
+- **performance reviews**, which also surface correctness bugs.
+
+The project decides which kinds apply and keeps the list in its own documentation.
+The rules that keep an audit round safe and cheap:
+
+- **Read-only.** Audit workers never edit, commit, build or run anything inside a
+  worktree, and they copy what they need elsewhere first.
+- **Small runs.** Every measurement finishes in minutes, on small inputs; a
+  project-scale figure is extrapolated and labelled as such.
+- **Few issues.** Findings are grouped into as few issues as sensible, one per body of
+  code a single agent would fix in one worktree, since each issue costs a worktree
+  and builds. Each issue then goes to the user for approval separately.
+- **Security findings** follow the project's disclosure rule (for example: fix
+  quietly, file the public issue after the fix lands, and say so in the release notes).
+
 ## The skill
 
 `skills/quota-pacing/SKILL.md` is the operational card as a Claude Code
